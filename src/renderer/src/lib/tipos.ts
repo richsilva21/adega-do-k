@@ -84,6 +84,21 @@ export interface Pagamento {
   id?: number
   forma: Forma
   valor_centavos: number
+  taxa_centavos?: number
+  taxa_percentual?: number
+  taxa_fixa_centavos?: number
+}
+
+/** Resultado de uma venda finalizada (view vendas_resultado). */
+export interface ResultadoVenda {
+  venda_id: number
+  total_centavos: number
+  taxas_centavos: number
+  devolvido_centavos: number
+  liquido_centavos: number
+  custo_centavos: number
+  lucro_centavos: number
+  custo_estimado: boolean
 }
 
 export interface ResumoCaixa {

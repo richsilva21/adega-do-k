@@ -5,6 +5,13 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+### Adicionado
+- **Taxas da maquininha**: percentual e valor fixo por transação para débito, crédito e Pix (Minha conta, admin).
+  A taxa fica gravada em cada pagamento, inclusive nas vendas feitas sem internet.
+- Custo dos produtos gravado em cada item vendido.
+- **Líquido e lucro** por venda (view `vendas_resultado`): no histórico de pedidos, no detalhe da venda e na nova
+  aba **Relatórios → Resultado**; taxas também em **Formas de pagamento**.
+
 ## [0.3.1] - 2026-12-01
 
 ### Segurança

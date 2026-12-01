@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { centavosParaCampo, formatarReais, paraCentavos, percentualDe } from '../src/renderer/src/lib/dinheiro'
+import { centavosParaCampo, formatarReais, paraCentavos, paraPercentual, percentualDe, percentualParaCampo } from '../src/renderer/src/lib/dinheiro'
 import { centavosCsv, gerarCsv } from '../src/renderer/src/lib/csv'
 import { escapar } from '../src/renderer/src/lib/comprovante'
 
@@ -30,6 +30,18 @@ describe('dinheiro', () => {
     expect(percentualDe(13880, 10)).toBe(1388)
     expect(percentualDe(999, 5)).toBe(50)
   })
+})
+
+describe('percentual', () => {
+  it.each([
+    ['4,98', 4.98],
+    ['4.98', 4.98],
+    ['1,999', 1.999],
+    ['0', 0],
+    ['2%', 2]
+  ])('paraPercentual(%s) = %d', (t, v) => expect(paraPercentual(t)).toBe(v))
+  it.each(['', 'abc', '4,9876', '-1', '1,2,3'])('rejeita %s', (t) => expect(paraPercentual(t)).toBeNull())
+  it('formata para o campo', () => expect(percentualParaCampo(4.98)).toBe('4,98'))
 })
 
 describe('csv', () => {

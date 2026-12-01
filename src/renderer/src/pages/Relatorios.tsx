@@ -6,8 +6,9 @@ import { baixarArquivo, centavosCsv, gerarCsv } from '@/lib/csv'
 import { NOME_FORMA, type Forma } from '@/lib/tipos'
 import { Campo, Carregando, Falha, Vazio, useDados } from '@/components/ui'
 
-type Aba = 'vendas' | 'produtos' | 'formas' | 'estoque' | 'caixa' | 'fechamentos' | 'offline'
+type Aba = 'resultado' | 'vendas' | 'produtos' | 'formas' | 'estoque' | 'caixa' | 'fechamentos' | 'offline'
 const ABAS: { id: Aba; rotulo: string }[] = [
+  { id: 'resultado', rotulo: 'Resultado' },
   { id: 'vendas', rotulo: 'Vendas por dia' },
   { id: 'produtos', rotulo: 'Mais vendidos' },
   { id: 'formas', rotulo: 'Formas de pagamento' },
@@ -27,6 +28,16 @@ interface Coluna {
 }
 
 const COLUNAS: Record<Aba, Coluna[]> = {
+  resultado: [
+    { titulo: 'Dia', campo: 'dia', tipo: 'data' },
+    { titulo: 'Vendas', campo: 'vendas', tipo: 'num', total: true },
+    { titulo: 'Vendido', campo: 'bruto_centavos', tipo: 'dinheiro', total: true },
+    { titulo: 'Devoluções', campo: 'devolvido_centavos', tipo: 'dinheiro', total: true },
+    { titulo: 'Taxas', campo: 'taxas_centavos', tipo: 'dinheiro', total: true },
+    { titulo: 'Líquido', campo: 'liquido_centavos', tipo: 'dinheiro', total: true },
+    { titulo: 'Custo', campo: 'custo_centavos', tipo: 'dinheiro', total: true },
+    { titulo: 'Lucro', campo: 'lucro_centavos', tipo: 'dinheiro', total: true }
+  ],
   vendas: [
     { titulo: 'Dia', campo: 'dia', tipo: 'data' },
     { titulo: 'Vendas', campo: 'vendas', tipo: 'num', total: true },
@@ -48,6 +59,7 @@ const COLUNAS: Record<Aba, Coluna[]> = {
     { titulo: 'Recebido', campo: 'recebido_centavos', tipo: 'dinheiro', total: true },
     { titulo: 'Troco', campo: 'troco_centavos', tipo: 'dinheiro', total: true },
     { titulo: 'Devoluções', campo: 'devolvido_centavos', tipo: 'dinheiro', total: true },
+    { titulo: 'Taxas', campo: 'taxas_centavos', tipo: 'dinheiro', total: true },
     { titulo: 'Líquido', campo: 'liquido_centavos', tipo: 'dinheiro', total: true }
   ],
   estoque: [
@@ -145,6 +157,8 @@ function paraCsv(c: Coluna, v: any): string | number {
 async function consultar(aba: Aba, de: string, ate: string): Promise<Linha[]> {
   const datas = { p_de: de, p_ate: ate }
   switch (aba) {
+    case 'resultado':
+      return q(sb().rpc('rel_resultado', datas))
     case 'vendas':
       return q(sb().rpc('rel_vendas_periodo', datas))
     case 'produtos':
@@ -163,7 +177,7 @@ async function consultar(aba: Aba, de: string, ate: string): Promise<Linha[]> {
 }
 
 export function Relatorios() {
-  const [aba, setAba] = useState<Aba>('vendas')
+  const [aba, setAba] = useState<Aba>('resultado')
   const [de, setDe] = useState(inicioDoMesISO())
   const [ate, setAte] = useState(hojeISO())
   const { dados, carregando, falha, recarregar } = useDados(() => consultar(aba, de, ate), [aba, de, ate])
@@ -249,7 +263,7 @@ export function Relatorios() {
                     <td
                       key={c.campo}
                       className={`${c.tipo === 'dinheiro' || c.tipo === 'num' ? 'num' : ''} ${
-                        (c.campo === 'diferenca_centavos' && Number(l[c.campo]) < 0) ||
+                        ((c.campo === 'diferenca_centavos' || c.campo === 'lucro_centavos') && Number(l[c.campo]) < 0) ||
                         (c.tipo === 'divergencias' && l.com_divergencia)
                           ? 'neg'
                           : ''

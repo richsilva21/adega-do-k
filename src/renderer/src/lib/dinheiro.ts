@@ -53,3 +53,16 @@ export function centavosParaCampo(centavos: number | null | undefined): string {
 export function percentualDe(centavos: number, pct: number): number {
   return Math.round((centavos * pct) / 100)
 }
+
+/** "4,98" ou "4.98" -> 4.98 (percentual com até 3 casas). null se inválido. */
+export function paraPercentual(texto: string): number | null {
+  const s = String(texto ?? '').replace('%', '').trim().replace(',', '.')
+  if (!/^\d{1,3}(\.\d{1,3})?$/.test(s)) return null
+  return Number(s)
+}
+
+/** 4.98 -> "4,98" */
+export function percentualParaCampo(v: number | string | null | undefined): string {
+  if (v === null || v === undefined || v === '') return ''
+  return String(Number(v)).replace('.', ',')
+}

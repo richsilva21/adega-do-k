@@ -275,3 +275,8 @@ table.tabela { width: 100%; border-collapse: collapse; }
 
 .faixa.linha { align-items: center; }
 .linha > .btn-peq, .linha > .acoes > .btn-peq { height: 40px; }
+
+/* resultado da venda: total, taxas, líquido, lucro */
+.resultado { display: flex; flex-direction: column; border: 1px solid var(--linha); border-radius: var(--raio-cartao); padding: 8px 16px; background: var(--cartao); }
+.resultado-linha { display: flex; justify-content: space-between; align-items: baseline; height: 32px; color: var(--texto-2); }
+.resultado-destaque { color: var(--texto); font-weight: 500; border-top: 1px solid var(--linha); height: 40px; }

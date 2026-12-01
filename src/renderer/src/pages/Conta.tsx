@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { sb, loginParaEmail } from '@/lib/supabase'
+import { sb, loginParaEmail, q } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth'
 import { configLoja, salvarConfigLoja } from '@/lib/configuracoes'
-import { NOME_PAPEL } from '@/lib/tipos'
-import { Campo, useAcao, useAvisos } from '@/components/ui'
+import { NOME_FORMA, NOME_PAPEL, type Forma } from '@/lib/tipos'
+import { Campo, CampoDinheiro, useAcao, useAvisos } from '@/components/ui'
+import { formatarReais, paraPercentual, percentualParaCampo } from '@/lib/dinheiro'
 import type { EstadoAtualizacao } from '../../../shared/tipos-ipc'
 
 export function Conta() {
@@ -36,6 +37,7 @@ export function Conta() {
         </div>
       </div>
       <TrocarSenha />
+      {pode('admin') && <TaxasMaquininha />}
       {pode('admin') && <DadosLoja />}
       <div className="cartao">
         <h3>Aplicativo</h3>
@@ -164,6 +166,106 @@ function DadosLoja() {
       >
         Salvar
       </button>
+    </div>
+  )
+}
+
+interface Taxa {
+  forma: Forma
+  percentual: number
+  fixo_centavos: number
+}
+
+const FORMAS_COM_TAXA: Forma[] = ['debito', 'credito', 'pix']
+
+/** Taxas cobradas pela maquininha/banco em cada forma de pagamento (administrador). */
+function TaxasMaquininha() {
+  const [pct, setPct] = useState<Record<string, string>>({})
+  const [fixo, setFixo] = useState<Record<string, number | null>>({})
+  const { ocupado, executar } = useAcao()
+  const { avisar, erro } = useAvisos()
+
+  useEffect(() => {
+    q<Taxa[]>(sb().from('taxas_pagamento').select('forma, percentual, fixo_centavos'))
+      .then((linhas) => {
+        setPct(Object.fromEntries(linhas.map((l) => [l.forma, percentualParaCampo(l.percentual)])))
+        setFixo(Object.fromEntries(linhas.map((l) => [l.forma, Number(l.fixo_centavos)])))
+      })
+      .catch(erro)
+  }, [erro])
+
+  const invalidos = FORMAS_COM_TAXA.filter((f) => {
+    const p = paraPercentual(pct[f] ?? '0')
+    return p === null || p > 30 || (fixo[f] ?? 0) < 0 || (fixo[f] ?? 0) > 10000
+  })
+
+  const exemplo = (f: Forma) => {
+    const p = paraPercentual(pct[f] ?? '0') ?? 0
+    const taxa = Math.min(Math.round((10000 * p) / 100) + (fixo[f] ?? 0), 10000)
+    return `Numa venda de ${formatarReais(10000)}: taxa ${formatarReais(taxa)}, fica ${formatarReais(10000 - taxa)}`
+  }
+
+  return (
+    <div className="cartao">
+      <h3>Taxas da maquininha</h3>
+      <p className="texto-ajuda">
+        Usadas para calcular quanto sobra de cada venda. A taxa fica gravada em cada pagamento no momento da venda:
+        mudar aqui vale só para as próximas vendas
+      </p>
+      <div className="tabela-wrap">
+        <table className="tabela">
+          <thead>
+            <tr>
+              <th>Forma</th>
+              <th style={{ width: 160 }}>Percentual (%)</th>
+              <th style={{ width: 180 }}>Fixo por transação</th>
+              <th>Exemplo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {FORMAS_COM_TAXA.map((f) => (
+              <tr key={f}>
+                <td>{NOME_FORMA[f]}</td>
+                <td>
+                  <input
+                    inputMode="decimal"
+                    value={pct[f] ?? ''}
+                    onChange={(e) => setPct((x) => ({ ...x, [f]: e.target.value }))}
+                    aria-label={`Percentual ${NOME_FORMA[f]}`}
+                    placeholder="0,00"
+                  />
+                </td>
+                <td>
+                  <CampoDinheiro valor={fixo[f] ?? 0} aoMudar={(c) => setFixo((x) => ({ ...x, [f]: c }))} />
+                </td>
+                <td className="muted">{invalidos.includes(f) ? 'Valor inválido (até 30% e R$ 100,00 fixo)' : exemplo(f)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div>
+        <button
+          className="btn btn-primario"
+          disabled={ocupado || invalidos.length > 0}
+          onClick={() =>
+            executar(async () => {
+              for (const f of FORMAS_COM_TAXA) {
+                await q(
+                  sb()
+                    .from('taxas_pagamento')
+                    .update({ percentual: paraPercentual(pct[f] ?? '0') ?? 0, fixo_centavos: fixo[f] ?? 0 })
+                    .eq('forma', f)
+                    .select()
+                )
+              }
+              avisar('Taxas salvas. Valem a partir da próxima venda.')
+            })
+          }
+        >
+          Salvar taxas
+        </button>
+      </div>
     </div>
   )
 }

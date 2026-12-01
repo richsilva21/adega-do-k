@@ -6,12 +6,16 @@ import { formatarReais } from '@/lib/dinheiro'
 import { fimDoDiaUTC, formatarDataHora, hojeISO, inicioDoDiaUTC } from '@/lib/datas'
 import { useAuth } from '@/lib/auth'
 import { carregarVenda, imprimirVenda, STATUS_VENDA, type VendaCompleta } from '@/lib/vendas'
-import { FORMAS, NOME_FORMA, type Forma, type Venda } from '@/lib/tipos'
+import { FORMAS, NOME_FORMA, type Forma, type ResultadoVenda, type Venda } from '@/lib/tipos'
 import { Campo, Carregando, ConfirmarComMotivo, Falha, Modal, Vazio, useAcao, useAvisos, useDados } from '@/components/ui'
 
 type VendaLista = Venda & { clientes: { nome: string } | null }
 
+const somar = (l: ResultadoVenda[], k: keyof ResultadoVenda) => l.reduce((s, r) => s + Number(r[k] ?? 0), 0)
+
 export function Pedidos() {
+  const { pode } = useAuth()
+  const gestor = pode('admin', 'gerente')
   const [status, setStatus] = useState<'todas' | Venda['status']>('todas')
   const [de, setDe] = useState(hojeISO())
   const [ate, setAte] = useState(hojeISO())
@@ -26,10 +30,17 @@ export function Pedidos() {
       if (status !== 'aberta') consulta = consulta.gte('criado_em', inicioDoDiaUTC(de)).lte('criado_em', fimDoDiaUTC(ate))
       if (status !== 'todas') consulta = consulta.eq('status', status)
     }
-    return q<VendaLista[]>(consulta)
+    const vendas = await q<VendaLista[]>(consulta)
+    const ids = vendas.filter((v) => v.status === 'finalizada').map((v) => v.id)
+    const resultados = ids.length
+      ? await q<ResultadoVenda[]>(sb().from('vendas_resultado').select('*').in('venda_id', ids))
+      : []
+    return { vendas, resultados: new Map(resultados.map((r) => [Number(r.venda_id), r])) }
   }, [status, de, ate, numero])
 
-  const total = (dados ?? []).filter((v) => v.status === 'finalizada').reduce((s, v) => s + Number(v.total_centavos), 0)
+  const vendas = dados?.vendas ?? null
+  const resultados = [...(dados?.resultados.values() ?? [])]
+  const total = somar(resultados, 'total_centavos')
 
   return (
     <>
@@ -56,7 +67,7 @@ export function Pedidos() {
         </Campo>
       </div>
       {falha && <Falha texto={falha} tentar={recarregar} />}
-      {carregando && !dados ? (
+      {carregando && !vendas ? (
         <Carregando />
       ) : (
         <div className="tabela-wrap">
@@ -67,12 +78,16 @@ export function Pedidos() {
                 <th>Data</th>
                 <th>Cliente</th>
                 <th>Situação</th>
-                <th className="num">Desconto</th>
                 <th className="num">Total</th>
+                <th className="num">Taxas</th>
+                <th className="num">Líquido</th>
+                {gestor && <th className="num">Lucro</th>}
               </tr>
             </thead>
             <tbody>
-              {(dados ?? []).map((v) => (
+              {(vendas ?? []).map((v) => {
+                const r = dados?.resultados.get(Number(v.id))
+                return (
                 <tr key={v.id} className="clicavel" onClick={() => setAberta(v.id)}>
                   <td>#{v.id}</td>
                   <td>{formatarDataHora(v.finalizada_em ?? v.criado_em)}</td>
@@ -80,21 +95,31 @@ export function Pedidos() {
                   <td>
                     <span className={`etiqueta ${STATUS_VENDA[v.status].classe}`}>{STATUS_VENDA[v.status].rotulo}</span>
                   </td>
-                  <td className="num">{Number(v.desconto_centavos) ? formatarReais(v.desconto_centavos) : '—'}</td>
                   <td className="num">{formatarReais(v.total_centavos)}</td>
+                  <td className="num muted">{r ? formatarReais(r.taxas_centavos) : '—'}</td>
+                  <td className="num">{r ? formatarReais(r.liquido_centavos) : '—'}</td>
+                  {gestor && (
+                    <td className={`num ${r && Number(r.lucro_centavos) < 0 ? 'neg' : ''}`}>
+                      {r ? formatarReais(r.lucro_centavos) : '—'}
+                    </td>
+                  )}
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
-            {!!dados?.length && (
+            {!!vendas?.length && (
               <tfoot>
                 <tr>
-                  <td colSpan={5}>Total finalizado ({dados.filter((v) => v.status === 'finalizada').length} vendas)</td>
+                  <td colSpan={4}>Finalizadas ({resultados.length})</td>
                   <td className="num">{formatarReais(total)}</td>
+                  <td className="num">{formatarReais(somar(resultados, 'taxas_centavos'))}</td>
+                  <td className="num">{formatarReais(somar(resultados, 'liquido_centavos'))}</td>
+                  {gestor && <td className="num">{formatarReais(somar(resultados, 'lucro_centavos'))}</td>}
                 </tr>
               </tfoot>
             )}
           </table>
-          {!dados?.length && <Vazio>Nenhuma venda no período</Vazio>}
+          {!vendas?.length && <Vazio>Nenhuma venda no período</Vazio>}
         </div>
       )}
       {aberta && (
@@ -210,15 +235,41 @@ function DetalheVenda({ id, aoFechar, aoMudar }: { id: number; aoFechar(): void;
         </table>
       </div>
       {pagamentos.length > 0 && (
-        <div className="linha">
-          {pagamentos.map((p, i) => (
-            <span key={i} className="etiqueta">
-              {NOME_FORMA[p.forma]}: {formatarReais(p.valor_centavos)}
-            </span>
-          ))}
-          {Number(v.troco_centavos) > 0 && <span className="etiqueta">Troco: {formatarReais(v.troco_centavos)}</span>}
+        <div className="tabela-wrap">
+          <table className="tabela">
+            <thead>
+              <tr>
+                <th>Pagamento</th>
+                <th className="num">Valor</th>
+                <th className="num">Taxa</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pagamentos.map((p, i) => (
+                <tr key={i}>
+                  <td>{NOME_FORMA[p.forma]}</td>
+                  <td className="num">{formatarReais(p.valor_centavos)}</td>
+                  <td className="num muted">
+                    {Number(p.taxa_centavos ?? 0) > 0
+                      ? `${formatarReais(p.taxa_centavos)} (${String(Number(p.taxa_percentual)).replace('.', ',')}%${
+                          Number(p.taxa_fixa_centavos) ? ` + ${formatarReais(p.taxa_fixa_centavos)}` : ''
+                        })`
+                      : '—'}
+                  </td>
+                </tr>
+              ))}
+              {Number(v.troco_centavos) > 0 && (
+                <tr>
+                  <td className="muted">Troco</td>
+                  <td className="num muted">− {formatarReais(v.troco_centavos)}</td>
+                  <td />
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       )}
+      {dados.resultado && <ResultadoDaVenda r={dados.resultado} gestor={pode('admin', 'gerente')} />}
       {devolucoes.length > 0 && (
         <div>
           <h3>Devoluções</h3>
@@ -383,5 +434,35 @@ function ModalDevolucao({ dados, aoFechar, aoConcluir }: { dados: VendaCompleta;
         deve ser feito na maquininha ou no banco.
       </p>
     </Modal>
+  )
+}
+
+/** O que sobrou da venda: total, taxas, devoluções, líquido e (gerente/admin) custo e lucro. */
+function ResultadoDaVenda({ r, gestor }: { r: ResultadoVenda; gestor: boolean }) {
+  const linha = (rotulo: string, valor: number, classe = '') => (
+    <div className="resultado-linha">
+      <span>{rotulo}</span>
+      <span className={`num ${classe}`}>{formatarReais(valor)}</span>
+    </div>
+  )
+  return (
+    <div className="resultado">
+      {linha('Total da venda', Number(r.total_centavos))}
+      {Number(r.devolvido_centavos) > 0 && linha('Devoluções', -Number(r.devolvido_centavos))}
+      {linha('Taxas da maquininha', -Number(r.taxas_centavos))}
+      <div className="resultado-linha resultado-destaque">
+        <span>Líquido</span>
+        <span className="num">{formatarReais(r.liquido_centavos)}</span>
+      </div>
+      {gestor && (
+        <>
+          {linha(r.custo_estimado ? 'Custo dos produtos (estimado)' : 'Custo dos produtos', -Number(r.custo_centavos))}
+          <div className="resultado-linha resultado-destaque">
+            <span>Lucro</span>
+            <span className={`num ${Number(r.lucro_centavos) < 0 ? 'neg' : ''}`}>{formatarReais(r.lucro_centavos)}</span>
+          </div>
+        </>
+      )}
+    </div>
   )
 }

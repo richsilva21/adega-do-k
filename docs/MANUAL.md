@@ -34,6 +34,23 @@ Para trocar o servidor de um computador: **Ctrl + Shift + F12**.
   caixa aberto; marque se o item volta ao estoque ou se está avariado. Estorno de cartão/Pix é feito na
   maquininha/banco.
 
+## Taxas da maquininha e quanto sobra (admin)
+
+Em **Minha conta → Taxas da maquininha**, informe para débito, crédito e Pix o **percentual** e, se houver, o
+**valor fixo por transação**. Ex.: crédito 4,98% + R$ 0,40.
+
+- A taxa fica **gravada em cada pagamento** no momento da venda: mudar a taxa depois não altera vendas antigas.
+- O **custo** de cada produto também fica gravado na venda.
+- Em **Pedidos** aparecem, por venda, as **taxas** e o **líquido** (o que fica, já sem taxas e devoluções);
+  gerente e admin veem também o **lucro** (líquido menos o custo dos produtos). Abrindo uma venda, o detalhe mostra
+  a taxa de cada pagamento.
+- Em **Relatórios → Resultado**: por dia, vendido, devoluções, taxas, líquido, custo e lucro.
+  **Formas de pagamento** também mostra as taxas.
+- Devolução não devolve a taxa (a maquininha normalmente não estorna); o custo do item só sai se ele voltou ao
+  estoque.
+- Vendas feitas antes da versão 0.4.0 não têm taxa gravada e usam o custo atual do produto (aparece como
+  “estimado” no detalhe da venda).
+
 ## Estoque (gerente/admin)
 
 Em **Produtos → Estoque**:

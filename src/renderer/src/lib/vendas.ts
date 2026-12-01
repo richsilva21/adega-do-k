@@ -1,7 +1,7 @@
 import { q, sb } from './supabase'
 import { configLoja } from './configuracoes'
 import { htmlComprovanteVenda } from './comprovante'
-import type { Pagamento, Venda, VendaItem } from './tipos'
+import type { Pagamento, ResultadoVenda, Venda, VendaItem } from './tipos'
 
 export interface VendaCompleta {
   venda: Venda
@@ -10,6 +10,7 @@ export interface VendaCompleta {
   devolucoes: { id: number; valor_centavos: number; forma_reembolso: string; motivo: string; criado_em: string }[]
   cliente: string | null
   operador: string | null
+  resultado: ResultadoVenda | null
 }
 
 export async function carregarVenda(id: number): Promise<VendaCompleta> {
@@ -19,15 +20,26 @@ export async function carregarVenda(id: number): Promise<VendaCompleta> {
     q<Pagamento[]>(sb().from('venda_pagamentos').select('*').eq('venda_id', id).order('id')),
     q<VendaCompleta['devolucoes']>(sb().from('devolucoes').select('*').eq('venda_id', id).order('id'))
   ])
-  const [cliente, operador] = await Promise.all([
+  const [cliente, operador, resultado] = await Promise.all([
     venda.cliente_id
       ? q<{ nome: string } | null>(sb().from('clientes').select('nome').eq('id', venda.cliente_id).maybeSingle())
       : Promise.resolve(null),
     q<{ nome: string } | null>(
       sb().from('perfis').select('nome').eq('id', (venda as Venda & { finalizada_por?: string }).finalizada_por ?? venda.criado_por).maybeSingle()
-    )
+    ),
+    venda.status === 'finalizada'
+      ? q<ResultadoVenda | null>(sb().from('vendas_resultado').select('*').eq('venda_id', id).maybeSingle())
+      : Promise.resolve(null)
   ])
-  return { venda, itens, pagamentos, devolucoes, cliente: cliente?.nome ?? null, operador: operador?.nome ?? null }
+  return {
+    venda,
+    itens,
+    pagamentos,
+    devolucoes,
+    cliente: cliente?.nome ?? null,
+    operador: operador?.nome ?? null,
+    resultado
+  }
 }
 
 export async function imprimirVenda(id: number): Promise<void> {
