@@ -24,7 +24,7 @@
     "@fontsource/ibm-plex-sans": "^5.1.0",
     "@supabase/supabase-js": "^2.120.0",
     "electron-updater": "^6.8.11",
-    "lucide-react": "^0.460.0"
+    "lucide-react": "^1.83.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.2.13",
