@@ -27,13 +27,14 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Build e publicação no GitHub Releases
+      # O electron-builder só GERA os arquivos. O envio é feito pelo gh, que espera cada upload
+      # terminar: o "--publish always" do electron-builder 26 encerrava antes de enviar tudo.
+      - name: Gerar instalador
         shell: bash
         run: |
           npx electron-vite build
-          npx electron-builder --win --publish always
+          npx electron-builder --win --publish never
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Opcionais: embutem o servidor no instalador (a chave anon é pública por natureza).
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
@@ -41,3 +42,28 @@ jobs:
           # Opcionais: certificado de assinatura de código.
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      - name: Publicar no GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          V="${GITHUB_REF_NAME#v}"
+          DIR="release/$V"
+          EXE="$DIR/Adega-Caixa-Setup-$V.exe"
+          ls -la "$DIR"
+          # os três arquivos precisam existir antes de publicar
+          for f in "$EXE" "$EXE.blockmap" "$DIR/latest.yml"; do
+            test -s "$f" || { echo "::error::Arquivo ausente: $f"; exit 1; }
+          done
+          grep -q "version: $V" "$DIR/latest.yml" || { echo "::error::latest.yml não é da versão $V"; exit 1; }
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --title "$V" --notes "Veja o CHANGELOG.md." --latest
+          fi
+          gh release upload "$GITHUB_REF_NAME" "$EXE" "$EXE.blockmap" "$DIR/latest.yml" --clobber
+          # confere o que ficou publicado
+          for nome in "Adega-Caixa-Setup-$V.exe" "Adega-Caixa-Setup-$V.exe.blockmap" "latest.yml"; do
+            gh release view "$GITHUB_REF_NAME" --json assets --jq ".assets[] | select(.name == \"$nome\") | .name" | grep -qx "$nome" \
+              || { echo "::error::Não publicado: $nome"; exit 1; }
+          done
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
