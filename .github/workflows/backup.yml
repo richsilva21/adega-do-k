@@ -60,3 +60,34 @@ jobs:
           name: backup-${{ github.run_id }}
           path: ${{ env.ARQ }}
           retention-days: 30
+
+  # O GitHub desliga workflows agendados de repositórios públicos após 60 dias sem
+  # atividade. Este job roda depois de cada backup (mesmo se ele falhar) e:
+  #   1) reativa o agendamento pela API, o que reinicia o prazo;
+  #   2) se o repositório estiver parado há 50+ dias, faz um commit vazio (garantia extra).
+  manter-agendamento-ativo:
+    needs: backup
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Reativar agendamento do backup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable backup.yml --repo "$GITHUB_REPOSITORY"
+      - name: Commit vazio se o repositório estiver parado há 50 dias ou mais
+        run: |
+          ultimo=$(git log -1 --format=%ct)
+          dias=$(( ( $(date +%s) - ultimo ) / 86400 ))
+          echo "Último commit há $dias dia(s)."
+          if [ "$dias" -ge 50 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "chore: manter backups agendados ativos [skip ci]"
+            git push
+          fi

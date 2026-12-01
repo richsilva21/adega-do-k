@@ -27,6 +27,11 @@ Trocar ou formatar um computador não perde nada; basta instalar o app e fazer l
 
 Recomenda-se baixar um backup por mês e guardar em mídia externa/outro serviço.
 
+**Agendamento sempre ativo:** o GitHub desliga workflows agendados de repositórios públicos após 60 dias sem
+atividade. O job `manter-agendamento-ativo` roda depois de cada backup, reativa o agendamento pela API e, se o
+repositório estiver parado há 50 dias ou mais, faz um commit vazio (`[skip ci]`). Mesmo assim, se receber um
+e-mail do GitHub sobre workflow desativado, reative em *Actions → Backup do banco → Enable workflow*.
+
 ## Restaurar
 
 > Restaure primeiro num **projeto Supabase novo/de teste** e confira os dados antes de apontar a loja para ele.
