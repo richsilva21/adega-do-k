@@ -1,0 +1,219 @@
+import { app, BrowserWindow, ipcMain, safeStorage, shell, Menu } from 'electron'
+import { join } from 'node:path'
+import { promises as fs } from 'node:fs'
+import { autoUpdater } from 'electron-updater'
+import type { ConfigServidor, EstadoAtualizacao } from '../shared/tipos-ipc'
+
+const ARQ_SESSAO = () => join(app.getPath('userData'), 'sessao.bin')
+const ARQ_CONFIG = () => join(app.getPath('userData'), 'config.json')
+
+let janela: BrowserWindow | null = null
+/** Sessão em memória; só vai para o disco se a criptografia do SO estiver disponível. */
+let sessaoMemoria: Record<string, string> | null = null
+
+// ---------------------------------------------------------------------------
+// Instância única (evita dois caixas abertos na mesma máquina)
+// ---------------------------------------------------------------------------
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (janela) {
+      if (janela.isMinimized()) janela.restore()
+      janela.focus()
+    }
+  })
+}
+
+async function gravarAtomico(caminho: string, dados: string | Buffer) {
+  const tmp = `${caminho}.tmp`
+  await fs.writeFile(tmp, dados)
+  await fs.rename(tmp, caminho)
+}
+
+// ---------------------------------------------------------------------------
+// Sessão de login criptografada (DPAPI no Windows / Keychain no macOS)
+// ---------------------------------------------------------------------------
+async function lerSessao(): Promise<Record<string, string>> {
+  if (sessaoMemoria) return sessaoMemoria
+  sessaoMemoria = {}
+  if (!safeStorage.isEncryptionAvailable()) return sessaoMemoria
+  try {
+    const bruto = await fs.readFile(ARQ_SESSAO())
+    sessaoMemoria = JSON.parse(safeStorage.decryptString(bruto))
+  } catch {
+    sessaoMemoria = {} // inexistente ou de outro usuário do Windows: começa sem sessão
+  }
+  return sessaoMemoria!
+}
+
+async function salvarSessao() {
+  if (!safeStorage.isEncryptionAvailable() || !sessaoMemoria) return
+  await gravarAtomico(ARQ_SESSAO(), safeStorage.encryptString(JSON.stringify(sessaoMemoria)))
+}
+
+// ---------------------------------------------------------------------------
+// Configuração do servidor (URL e chave pública do Supabase)
+// ---------------------------------------------------------------------------
+async function lerConfig(): Promise<Partial<ConfigServidor>> {
+  try {
+    return JSON.parse(await fs.readFile(ARQ_CONFIG(), 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+function validarConfig(cfg: ConfigServidor): ConfigServidor {
+  const url = new URL(String(cfg.supabaseUrl).trim())
+  const local = ['localhost', '127.0.0.1'].includes(url.hostname)
+  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) {
+    throw new Error('O endereço do servidor precisa usar HTTPS.')
+  }
+  const chave = String(cfg.supabaseAnonKey).trim()
+  if (chave.length < 20) throw new Error('Chave pública inválida.')
+  const dominio = String(cfg.dominioLogin || '').trim().toLowerCase()
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(dominio)) throw new Error('Domínio de login inválido.')
+  return { supabaseUrl: url.origin, supabaseAnonKey: chave, dominioLogin: dominio }
+}
+
+// ---------------------------------------------------------------------------
+// Janela principal
+// ---------------------------------------------------------------------------
+function criarJanela() {
+  janela = new BrowserWindow({
+    width: 1366,
+    height: 860,
+    minWidth: 1024,
+    minHeight: 680,
+    show: false,
+    autoHideMenuBar: true,
+    title: 'Adega Caixa',
+    backgroundColor: '#14110f',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      spellcheck: false
+    }
+  })
+
+  janela.once('ready-to-show', () => janela?.show())
+
+  // Nenhuma navegação para fora do app; links externos abrem no navegador.
+  janela.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  janela.webContents.on('will-navigate', (e, url) => {
+    const atual = janela?.webContents.getURL() ?? ''
+    if (new URL(url).origin !== new URL(atual).origin) e.preventDefault()
+  })
+
+  if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) {
+    void janela.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  } else {
+    void janela.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Impressão do comprovante (janela oculta, sem JavaScript)
+// ---------------------------------------------------------------------------
+async function imprimir(html: string): Promise<{ ok: boolean; erro?: string }> {
+  const w = new BrowserWindow({
+    show: false,
+    webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false }
+  })
+  try {
+    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+    return await new Promise((resolve) => {
+      w.webContents.print({ silent: false, printBackground: true }, (ok, motivo) => {
+        resolve(ok ? { ok } : { ok, erro: motivo === 'cancelled' ? 'Impressão cancelada.' : motivo })
+      })
+    })
+  } finally {
+    w.destroy()
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Atualização automática (GitHub Releases)
+// ---------------------------------------------------------------------------
+function enviarAtualizacao(e: EstadoAtualizacao) {
+  janela?.webContents.send('atualizacao', e)
+}
+
+function configurarAtualizacao() {
+  autoUpdater.autoDownload = true
+  autoUpdater.autoInstallOnAppQuit = true
+  autoUpdater.on('checking-for-update', () => enviarAtualizacao({ tipo: 'verificando' }))
+  autoUpdater.on('update-available', (i) => enviarAtualizacao({ tipo: 'disponivel', versao: i.version }))
+  autoUpdater.on('update-not-available', () => enviarAtualizacao({ tipo: 'nenhuma' }))
+  autoUpdater.on('download-progress', (p) => enviarAtualizacao({ tipo: 'baixando', percentual: Math.round(p.percent) }))
+  autoUpdater.on('update-downloaded', (i) => enviarAtualizacao({ tipo: 'pronta', versao: i.version }))
+  autoUpdater.on('error', (err) => enviarAtualizacao({ tipo: 'erro', mensagem: err?.message ?? String(err) }))
+}
+
+async function verificarAtualizacao() {
+  if (!app.isPackaged) {
+    enviarAtualizacao({ tipo: 'erro', mensagem: 'Atualização automática só funciona no app instalado.' })
+    return
+  }
+  await autoUpdater.checkForUpdates().catch((err) =>
+    enviarAtualizacao({ tipo: 'erro', mensagem: err?.message ?? String(err) })
+  )
+}
+
+// ---------------------------------------------------------------------------
+// IPC (somente a janela do próprio app pode chamar)
+// ---------------------------------------------------------------------------
+function origemConfiavel(e: Electron.IpcMainInvokeEvent) {
+  return janela !== null && e.sender === janela.webContents
+}
+
+function registrarIpc() {
+  const handle = (canal: string, fn: (...args: any[]) => unknown) =>
+    ipcMain.handle(canal, (e, ...args) => {
+      if (!origemConfiavel(e)) throw new Error('Origem não autorizada.')
+      return fn(...args)
+    })
+
+  handle('app:versao', () => app.getVersion())
+
+  handle('sessao:obter', async (chave: string) => (await lerSessao())[String(chave)] ?? null)
+  handle('sessao:gravar', async (chave: string, valor: string) => {
+    ;(await lerSessao())[String(chave)] = String(valor)
+    await salvarSessao()
+  })
+  handle('sessao:remover', async (chave: string) => {
+    delete (await lerSessao())[String(chave)]
+    await salvarSessao()
+  })
+  handle('sessao:cripto', () => safeStorage.isEncryptionAvailable())
+
+  handle('config:obter', () => lerConfig())
+  handle('config:gravar', async (cfg: ConfigServidor) => {
+    const valida = validarConfig(cfg)
+    await gravarAtomico(ARQ_CONFIG(), JSON.stringify(valida, null, 2))
+  })
+
+  handle('imprimir', (html: string) => {
+    if (typeof html !== 'string' || html.length > 500_000) throw new Error('Comprovante inválido.')
+    return imprimir(html)
+  })
+
+  handle('atualizacao:verificar', () => verificarAtualizacao())
+  handle('atualizacao:instalar', () => autoUpdater.quitAndInstall())
+}
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null)
+  registrarIpc()
+  configurarAtualizacao()
+  criarJanela()
+  if (app.isPackaged) setTimeout(() => void verificarAtualizacao(), 10_000)
+})
+
+app.on('window-all-closed', () => app.quit())

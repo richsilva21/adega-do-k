@@ -1,0 +1,556 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { buscarTodos, q, rpc, sb } from '@/lib/supabase'
+import { formatarReais, percentualDe } from '@/lib/dinheiro'
+import { imprimirVenda } from '@/lib/vendas'
+import { FORMAS, NOME_FORMA, type Forma, type Pagamento, type Pessoa, type Produto, type Venda, type VendaItem } from '@/lib/tipos'
+import { CampoDinheiro, Campo, Modal, useAcao, useAvisos } from '@/components/ui'
+
+interface ItemCarrinho {
+  produto_id: number
+  nome: string
+  preco_centavos: number
+  quantidade: number
+  estoque: number
+}
+
+const normalizar = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+
+export function Vender() {
+  const { avisar, erro } = useAvisos()
+  const [params, setParams] = useSearchParams()
+  const [produtos, setProdutos] = useState<Produto[]>([])
+  const [clientes, setClientes] = useState<Pessoa[]>([])
+  const [caixaAberto, setCaixaAberto] = useState<boolean | null>(null)
+  const [busca, setBusca] = useState('')
+  const [selecionado, setSelecionado] = useState(0)
+  const [carrinho, setCarrinho] = useState<ItemCarrinho[]>([])
+  const [desconto, setDesconto] = useState<number | null>(0)
+  const [clienteId, setClienteId] = useState<number | null>(null)
+  const [observacao, setObservacao] = useState('')
+  const [pedidoId, setPedidoId] = useState<number | null>(null)
+  const [assinaturaSalva, setAssinaturaSalva] = useState<string | null>(null)
+  const [pagando, setPagando] = useState(false)
+  const [concluida, setConcluida] = useState<{ id: number; troco: number } | null>(null)
+  const buscaRef = useRef<HTMLInputElement>(null)
+  const { ocupado, executar } = useAcao()
+
+  // ----------------------------------------------------------- dados
+  const carregarProdutos = useCallback(async () => {
+    const lista = await buscarTodos<Produto>((de, ate) =>
+      sb().from('produtos').select('*').eq('ativo', true).order('nome').range(de, ate)
+    )
+    setProdutos(lista)
+  }, [])
+
+  const verificarCaixa = useCallback(async () => {
+    const r = await q<{ id: number }[]>(sb().from('caixas').select('id').eq('status', 'aberto'))
+    setCaixaAberto(r.length > 0)
+  }, [])
+
+  useEffect(() => {
+    Promise.all([
+      carregarProdutos(),
+      verificarCaixa(),
+      buscarTodos<Pessoa>((de, ate) => sb().from('clientes').select('*').eq('ativo', true).order('nome').range(de, ate)).then(
+        setClientes
+      )
+    ]).catch(erro)
+
+    // Atualização ao vivo: preços/estoque alterados em outro computador
+    const canal = sb()
+      .channel('pdv')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'produtos' }, () => void carregarProdutos().catch(() => {}))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'caixas' }, () => void verificarCaixa().catch(() => {}))
+      .subscribe()
+    return () => {
+      void sb().removeChannel(canal)
+    }
+  }, [carregarProdutos, verificarCaixa, erro])
+
+  // Edição de pedido em aberto vindo da tela Pedidos (?pedido=ID)
+  useEffect(() => {
+    const id = Number(params.get('pedido'))
+    if (!id) return
+    executar(async () => {
+      const venda = await q<Venda>(sb().from('vendas').select('*').eq('id', id).single())
+      if (venda.status !== 'aberta') throw new Error('Este pedido não está mais em aberto.')
+      const itens = await q<VendaItem[]>(sb().from('venda_itens').select('*').eq('venda_id', id).order('id'))
+      const prods = await q<Produto[]>(sb().from('produtos').select('*').in('id', itens.map((i) => i.produto_id)))
+      setCarrinho(
+        itens.map((i) => {
+          const p = prods.find((x) => x.id === i.produto_id)
+          return {
+            produto_id: i.produto_id,
+            nome: i.descricao,
+            preco_centavos: p?.preco_centavos ?? i.preco_unitario_centavos,
+            quantidade: i.quantidade,
+            estoque: p?.estoque ?? 0
+          }
+        })
+      )
+      setDesconto(Number(venda.desconto_centavos))
+      setClienteId(venda.cliente_id)
+      setObservacao(venda.observacao ?? '')
+      setPedidoId(id)
+      setAssinaturaSalva(null)
+      avisar(`Pedido #${id} carregado para edição.`, 'info')
+    }).finally(() => setParams({}, { replace: true }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // ----------------------------------------------------------- busca
+  const resultados = useMemo(() => {
+    const termo = normalizar(busca.replace(/^\d+\s*[*xX]\s*/, '').trim())
+    if (!termo) return produtos.slice(0, 60)
+    return produtos
+      .filter(
+        (p) =>
+          p.codigo_barras === termo ||
+          normalizar(p.nome).includes(termo) ||
+          normalizar(p.marca ?? '').includes(termo) ||
+          (p.codigo_barras ?? '').startsWith(termo)
+      )
+      .slice(0, 60)
+  }, [busca, produtos])
+
+  useEffect(() => setSelecionado(0), [busca])
+
+  const adicionar = (p: Produto, qtd = 1) => {
+    setCarrinho((c) => {
+      const existente = c.find((i) => i.produto_id === p.id)
+      if (existente) return c.map((i) => (i.produto_id === p.id ? { ...i, quantidade: i.quantidade + qtd } : i))
+      return [...c, { produto_id: p.id, nome: p.nome, preco_centavos: p.preco_centavos, quantidade: qtd, estoque: p.estoque }]
+    })
+    setBusca('')
+    buscaRef.current?.focus()
+  }
+
+  /** Enter na busca: "3*789..." adiciona 3 unidades; código de barras exato tem prioridade. */
+  const confirmarBusca = () => {
+    const m = busca.match(/^(\d+)\s*[*xX]\s*(.*)$/)
+    const qtd = m ? Math.max(1, Number(m[1])) : 1
+    const termo = (m ? m[2] : busca).trim()
+    if (!termo && !m) return
+    const exato = produtos.find((p) => p.codigo_barras && p.codigo_barras === termo)
+    const alvo = exato ?? resultados[selecionado]
+    if (alvo) adicionar(alvo, qtd)
+    else avisar(`Produto "${termo}" não encontrado.`, 'erro')
+  }
+
+  // ----------------------------------------------------------- totais
+  const subtotal = carrinho.reduce((s, i) => s + i.preco_centavos * i.quantidade, 0)
+  const descontoValido = Math.min(Math.max(desconto ?? 0, 0), subtotal)
+  const total = subtotal - descontoValido
+  const assinatura = JSON.stringify([carrinho.map((i) => [i.produto_id, i.quantidade]), descontoValido, clienteId, observacao])
+
+  const limpar = () => {
+    setCarrinho([])
+    setDesconto(0)
+    setClienteId(null)
+    setObservacao('')
+    setPedidoId(null)
+    setAssinaturaSalva(null)
+    setBusca('')
+    buscaRef.current?.focus()
+  }
+
+  /** Grava (cria/atualiza) o pedido no servidor; só regrava se algo mudou. */
+  const salvarPedido = async (): Promise<number> => {
+    if (pedidoId && assinaturaSalva === assinatura) return pedidoId
+    const id = await rpc<number>('salvar_pedido', {
+      p_venda_id: pedidoId,
+      p_itens: carrinho.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade })),
+      p_desconto_centavos: descontoValido,
+      p_cliente_id: clienteId,
+      p_observacao: observacao || null
+    })
+    setPedidoId(Number(id))
+    setAssinaturaSalva(assinatura)
+    return Number(id)
+  }
+
+  const guardarPedido = () =>
+    executar(async () => {
+      const id = await salvarPedido()
+      avisar(`Pedido #${id} salvo em aberto. Retome em Pedidos.`)
+      limpar()
+    })
+
+  // ----------------------------------------------------------- atalhos
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (pagando || concluida) return
+      if (e.key === 'F2') {
+        e.preventDefault()
+        buscaRef.current?.focus()
+      } else if (e.key === 'F4' && carrinho.length) {
+        e.preventDefault()
+        setPagando(true)
+      } else if (e.key === 'F6' && carrinho.length) {
+        e.preventDefault()
+        void guardarPedido()
+      }
+    }
+    window.addEventListener('keydown', tecla)
+    return () => window.removeEventListener('keydown', tecla)
+  })
+
+  return (
+    <div className="pdv">
+      <section className="pdv-esq">
+        <div className="topo">
+          <h1>Vender</h1>
+          {pedidoId && <span className="etiqueta etiqueta-info">Pedido #{pedidoId}</span>}
+          <span className="espaco" />
+          <span className="muted">
+            <kbd>F2</kbd> busca · <kbd>F4</kbd> pagar · <kbd>F6</kbd> salvar pedido · <kbd>3*</kbd> quantidade
+          </span>
+        </div>
+        {caixaAberto === false && (
+          <div className="faixa faixa-alerta">
+            Nenhum caixa aberto. Você pode montar e salvar pedidos, mas para receber é preciso{' '}
+            <Link to="/caixa">abrir o caixa</Link>.
+          </div>
+        )}
+        <input
+          ref={buscaRef}
+          autoFocus
+          className="busca-grande"
+          placeholder="Código de barras, nome ou marca…"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              confirmarBusca()
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault()
+              setSelecionado((s) => Math.min(s + 1, resultados.length - 1))
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault()
+              setSelecionado((s) => Math.max(s - 1, 0))
+            } else if (e.key === 'Escape') {
+              setBusca('')
+            }
+          }}
+        />
+        <div className="resultados">
+          {resultados.map((p, i) => (
+            <button key={p.id} className={`produto-btn ${i === selecionado ? 'sel' : ''}`} onClick={() => adicionar(p)}>
+              <span>{p.nome}</span>
+              <small>
+                {p.marca ?? ''} {p.codigo_barras ? `· ${p.codigo_barras}` : ''}
+              </small>
+              <strong>{formatarReais(p.preco_centavos)}</strong>
+              <small className={p.estoque <= p.estoque_minimo ? 'neg' : ''}>Estoque: {p.estoque}</small>
+            </button>
+          ))}
+          {!resultados.length && <div className="vazio">Nenhum produto encontrado.</div>}
+        </div>
+      </section>
+
+      <aside className="pdv-dir">
+        <h2>Itens ({carrinho.reduce((s, i) => s + i.quantidade, 0)})</h2>
+        <div className="carrinho">
+          {carrinho.map((i) => (
+            <div key={i.produto_id} className="item-carrinho">
+              <span className="nome">{i.nome}</span>
+              <strong className="num">{formatarReais(i.preco_centavos * i.quantidade)}</strong>
+              <div className="qtd">
+                <button
+                  className="btn btn-peq"
+                  onClick={() =>
+                    setCarrinho((c) =>
+                      c.map((x) => (x.produto_id === i.produto_id ? { ...x, quantidade: Math.max(1, x.quantidade - 1) } : x))
+                    )
+                  }
+                >
+                  −
+                </button>
+                <input
+                  value={i.quantidade}
+                  inputMode="numeric"
+                  onChange={(e) => {
+                    const n = Math.max(1, Math.min(9999, Number(e.target.value.replace(/\D/g, '')) || 1))
+                    setCarrinho((c) => c.map((x) => (x.produto_id === i.produto_id ? { ...x, quantidade: n } : x)))
+                  }}
+                />
+                <button
+                  className="btn btn-peq"
+                  onClick={() =>
+                    setCarrinho((c) => c.map((x) => (x.produto_id === i.produto_id ? { ...x, quantidade: x.quantidade + 1 } : x)))
+                  }
+                >
+                  +
+                </button>
+                <span className="muted">× {formatarReais(i.preco_centavos)}</span>
+              </div>
+              <div className="linha" style={{ justifyContent: 'flex-end' }}>
+                {i.quantidade > i.estoque && <span className="etiqueta etiqueta-alerta">Estoque: {i.estoque}</span>}
+                <button
+                  className="btn-icone"
+                  title="Remover item"
+                  onClick={() => setCarrinho((c) => c.filter((x) => x.produto_id !== i.produto_id))}
+                >
+                  🗑
+                </button>
+              </div>
+            </div>
+          ))}
+          {!carrinho.length && <div className="vazio">Leia um código de barras ou clique em um produto.</div>}
+        </div>
+
+        <div className="linha">
+          <Campo rotulo="Desconto">
+            <CampoDinheiro valor={desconto} aoMudar={setDesconto} />
+          </Campo>
+          <div className="acoes" style={{ alignSelf: 'flex-end' }}>
+            {[5, 10].map((p) => (
+              <button key={p} className="btn btn-peq" onClick={() => setDesconto(percentualDe(subtotal, p))}>
+                {p}%
+              </button>
+            ))}
+          </div>
+        </div>
+        <Campo rotulo="Cliente (opcional)">
+          <select value={clienteId ?? ''} onChange={(e) => setClienteId(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">— Consumidor —</option>
+            {clientes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nome}
+                {c.telefone ? ` · ${c.telefone}` : ''}
+              </option>
+            ))}
+          </select>
+        </Campo>
+        <Campo rotulo="Observação">
+          <input value={observacao} onChange={(e) => setObservacao(e.target.value)} maxLength={300} />
+        </Campo>
+
+        <div>
+          {descontoValido > 0 && (
+            <div className="linha muted" style={{ justifyContent: 'space-between' }}>
+              <span>Subtotal {formatarReais(subtotal)}</span>
+              <span>Desconto − {formatarReais(descontoValido)}</span>
+            </div>
+          )}
+          <div className="total-grande">
+            <span>Total</span>
+            <span>{formatarReais(total)}</span>
+          </div>
+        </div>
+        <button
+          className="btn btn-sucesso btn-grande"
+          disabled={!carrinho.length || ocupado || !caixaAberto}
+          onClick={() => setPagando(true)}
+        >
+          Receber pagamento <kbd>F4</kbd>
+        </button>
+        <div className="acoes">
+          <button className="btn" disabled={!carrinho.length || ocupado} onClick={() => void guardarPedido()}>
+            Salvar pedido <kbd>F6</kbd>
+          </button>
+          <button
+            className="btn btn-perigo"
+            disabled={!carrinho.length || ocupado}
+            onClick={() => {
+              if (pedidoId) avisar(`O pedido #${pedidoId} continua salvo em aberto. Cancele-o em Pedidos, se for o caso.`, 'info')
+              limpar()
+            }}
+          >
+            Limpar
+          </button>
+        </div>
+      </aside>
+
+      {pagando && (
+        <ModalPagamento
+          total={total}
+          aoFechar={() => {
+            setPagando(false)
+            buscaRef.current?.focus()
+          }}
+          aoConfirmar={async (pagamentos, chave) => {
+            const id = await salvarPedido()
+            await rpc('finalizar_venda', { p_venda_id: id, p_pagamentos: pagamentos, p_chave: chave })
+            const pago = pagamentos.reduce((s, p) => s + p.valor_centavos, 0)
+            setPagando(false)
+            setConcluida({ id, troco: pago - total })
+            limpar()
+            void carregarProdutos().catch(() => {})
+          }}
+        />
+      )}
+
+      {concluida && (
+        <Modal
+          titulo={`Venda #${concluida.id} concluída`}
+          aoFechar={() => {
+            setConcluida(null)
+            buscaRef.current?.focus()
+          }}
+          rodape={
+            <>
+              <button
+                className="btn"
+                onClick={() => executar(() => imprimirVenda(concluida.id))}
+                disabled={ocupado}
+              >
+                🖨 Imprimir comprovante
+              </button>
+              <button
+                className="btn btn-primario"
+                autoFocus
+                onClick={() => {
+                  setConcluida(null)
+                  buscaRef.current?.focus()
+                }}
+              >
+                Nova venda (Enter)
+              </button>
+            </>
+          }
+        >
+          {concluida.troco > 0 ? (
+            <div className="total-grande">
+              <span>Troco</span>
+              <span>{formatarReais(concluida.troco)}</span>
+            </div>
+          ) : (
+            <p>Pagamento registrado.</p>
+          )}
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function ModalPagamento(props: {
+  total: number
+  aoFechar(): void
+  aoConfirmar(pagamentos: Pagamento[], chave: string): Promise<void>
+}) {
+  // A chave é fixa durante o modal: repetir após falha de rede não duplica a venda.
+  const [chave] = useState(() => crypto.randomUUID())
+  const [pagamentos, setPagamentos] = useState<Pagamento[]>([])
+  const [valor, setValor] = useState<number | null>(props.total)
+  const { ocupado, executar } = useAcao()
+  const valorRef = useRef<HTMLInputElement>(null)
+
+  const pago = pagamentos.reduce((s, p) => s + p.valor_centavos, 0)
+  const restante = Math.max(props.total - pago, 0)
+  const pagoDinheiro = pagamentos.filter((p) => p.forma === 'dinheiro').reduce((s, p) => s + p.valor_centavos, 0)
+  const troco = Math.max(pago - props.total, 0)
+  const trocoInvalido = troco > pagoDinheiro
+  const pronto = pago >= props.total && !trocoInvalido
+
+  const adicionar = (forma: Forma) => {
+    const v = valor ?? 0
+    if (v <= 0) return
+    if (forma !== 'dinheiro' && v > restante) {
+      setValor(restante)
+      return
+    }
+    setPagamentos((l) => [...l, { forma, valor_centavos: v }])
+    const novoRestante = Math.max(restante - v, 0)
+    setValor(novoRestante || null)
+    valorRef.current?.focus()
+  }
+
+  const confirmar = () => {
+    if (!pronto || ocupado) return
+    void executar(() => props.aoConfirmar(pagamentos, chave))
+  }
+
+  return (
+    <Modal
+      titulo="Receber pagamento"
+      aoFechar={() => !ocupado && props.aoFechar()}
+      largura={620}
+      rodape={
+        <>
+          <button className="btn" onClick={props.aoFechar} disabled={ocupado}>
+            Voltar
+          </button>
+          <button className="btn btn-sucesso btn-grande" disabled={!pronto || ocupado} onClick={confirmar}>
+            {ocupado ? 'Registrando…' : 'Concluir venda'}
+          </button>
+        </>
+      }
+    >
+      <div className="grade">
+        <div className="indicador">
+          <span>Total</span>
+          <strong>{formatarReais(props.total)}</strong>
+        </div>
+        <div className="indicador">
+          <span>Falta</span>
+          <strong className={restante ? 'neg' : ''}>{formatarReais(restante)}</strong>
+        </div>
+        <div className="indicador">
+          <span>Troco</span>
+          <strong className={troco ? 'pos' : ''}>{formatarReais(troco)}</strong>
+        </div>
+      </div>
+      {props.total > 0 && (
+        <>
+          <Campo rotulo="Valor recebido" dica="Digite o valor e escolha a forma. Enter = dinheiro. Pode combinar formas.">
+            <CampoDinheiro
+              ref={valorRef}
+              autoFocus
+              valor={valor}
+              aoMudar={setValor}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  if (pronto && (!valor || valor === 0)) confirmar()
+                  else adicionar('dinheiro')
+                }
+              }}
+            />
+          </Campo>
+          <div className="formas">
+            {FORMAS.map((f) => (
+              <button key={f} className="btn" onClick={() => adicionar(f)} disabled={ocupado}>
+                {NOME_FORMA[f].replace('Cartão de ', '')}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {pagamentos.length > 0 && (
+        <div className="tabela-wrap">
+          <table className="tabela">
+            <tbody>
+              {pagamentos.map((p, i) => (
+                <tr key={i}>
+                  <td>{NOME_FORMA[p.forma]}</td>
+                  <td className="num">{formatarReais(p.valor_centavos)}</td>
+                  <td style={{ width: 40 }}>
+                    <button
+                      className="btn-icone"
+                      onClick={() => setPagamentos((l) => l.filter((_, j) => j !== i))}
+                      disabled={ocupado}
+                      aria-label="Remover pagamento"
+                    >
+                      ×
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {trocoInvalido && <div className="falha">Troco só pode sair de pagamento em dinheiro. Ajuste os valores.</div>}
+      <p className="muted" style={{ fontSize: 13 }}>
+        Cartão e Pix são apenas registrados aqui: confirme a aprovação na maquininha ou no app do banco antes de concluir.
+      </p>
+    </Modal>
+  )
+}
