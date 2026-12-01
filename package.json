@@ -1,7 +1,7 @@
 {
   "name": "adega-caixa",
   "productName": "Adega Caixa",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Gestão de caixa, vendas e estoque para adegas — app desktop com dados sincronizados no Supabase.",
   "main": "./out/main/index.js",
   "author": "Adega Caixa",
