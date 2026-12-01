@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type InputHTMLAttributes
 } from 'react'
+import { X } from 'lucide-react'
 import { centavosParaCampo, paraCentavos } from '@/lib/dinheiro'
 import { mensagemErro } from '@/lib/erros'
 
@@ -82,7 +83,7 @@ export function Modal(props: {
         <div className="modal-cab">
           <h2>{props.titulo}</h2>
           <button className="btn-icone" onClick={props.aoFechar} aria-label="Fechar">
-            ×
+            <X size={18} strokeWidth={1.5} />
           </button>
         </div>
         <div className="modal-corpo">{props.children}</div>

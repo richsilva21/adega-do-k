@@ -102,8 +102,8 @@ function criarJanela() {
     minHeight: 680,
     show: false,
     autoHideMenuBar: true,
-    title: 'Adega Caixa',
-    backgroundColor: '#14110f',
+    title: 'Adega do K',
+    backgroundColor: '#141415',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { buscarTodos, q, sb } from '@/lib/supabase'
 import { formatarReais } from '@/lib/dinheiro'
 import { formatarDataHora } from '@/lib/datas'
@@ -43,13 +44,14 @@ export function Pessoas({ tipo }: { tipo: Tipo }) {
         <span className="espaco" />
         {podeEditar && (
           <button className="btn btn-primario" onClick={() => setEditando('novo')}>
-            + Novo
+            <Plus size={16} strokeWidth={1.5} />
+            Novo
           </button>
         )}
       </div>
       <div className="linha">
         <Campo rotulo="Buscar">
-          <input autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome, documento, telefone…" />
+          <input autoFocus value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome, documento ou telefone" />
         </Campo>
         <label className="check" style={{ alignSelf: 'flex-end', paddingBottom: 10 }}>
           <input type="checkbox" checked={inativos} onChange={(e) => setInativos(e.target.checked)} /> Mostrar inativos
@@ -96,7 +98,7 @@ export function Pessoas({ tipo }: { tipo: Tipo }) {
               ))}
             </tbody>
           </table>
-          {!lista.length && <Vazio>Nenhum cadastro.</Vazio>}
+          {!lista.length && <Vazio>Nenhum cadastro</Vazio>}
         </div>
       )}
       {editando && (
@@ -233,7 +235,7 @@ function HistoricoCliente({ cliente, aoFechar }: { cliente: Pessoa; aoFechar(): 
                 ))}
               </tbody>
             </table>
-            {!dados.length && <Vazio>Nenhuma compra registrada.</Vazio>}
+            {!dados.length && <Vazio>Nenhuma compra registrada</Vazio>}
           </div>
         </>
       )}
@@ -292,7 +294,7 @@ function HistoricoFornecedor({ fornecedor, aoFechar }: { fornecedor: Pessoa; aoF
               ))}
             </tbody>
           </table>
-          {!dados.length && <Vazio>Nenhuma entrada registrada para este fornecedor.</Vazio>}
+          {!dados.length && <Vazio>Nenhuma entrada registrada para este fornecedor</Vazio>}
         </div>
       )}
     </Modal>

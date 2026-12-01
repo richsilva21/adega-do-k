@@ -29,7 +29,7 @@ class LimiteErro extends Component<{ children: ReactNode }, { erro: Error | null
       return (
         <div className="centro">
           <div className="cartao login">
-            <h2>Algo deu errado na tela</h2>
+            <h2>Erro ao mostrar esta tela</h2>
             <p className="muted">{this.state.erro.message}</p>
             <button className="btn btn-primario" onClick={() => location.reload()}>
               Recarregar

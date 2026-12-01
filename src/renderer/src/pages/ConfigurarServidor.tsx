@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Campo, useAvisos } from '@/components/ui'
+import { LogoCompacto } from '@/components/Marca'
 
 /** Primeira execução: informa o servidor (Supabase) desta loja. */
 export function ConfigurarServidor({ aoSalvar }: { aoSalvar(): void }) {
@@ -35,12 +36,12 @@ export function ConfigurarServidor({ aoSalvar }: { aoSalvar(): void }) {
 
   return (
     <div className="centro">
-      <div className="cartao login" style={{ maxWidth: 560 }}>
+      <div className="login" style={{ maxWidth: 520 }}>
+        <LogoCompacto />
         <h1>Configurar servidor</h1>
-        <p className="muted">
-          Informe os dados do projeto Supabase da loja (Painel do Supabase → Project Settings → API). Isso é feito uma
-          vez por computador. A chave pedida é a <b>pública</b> (“anon”/“publishable”) — nunca use a chave de serviço
-          aqui.
+        <p className="texto-ajuda">
+          Dados do projeto Supabase da loja, em Project Settings → API. Isso é feito uma vez por computador. Use a
+          chave <b>pública</b> (anon ou publishable), nunca a chave de serviço.
         </p>
         <Campo rotulo="URL do projeto">
           <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://xxxx.supabase.co" />

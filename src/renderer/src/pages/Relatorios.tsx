@@ -280,7 +280,7 @@ export function Relatorios() {
               </tfoot>
             )}
           </table>
-          {!dados?.length && <Vazio>Sem dados no período.</Vazio>}
+          {!dados?.length && <Vazio>Sem dados no período</Vazio>}
         </div>
       )}
     </>

@@ -237,7 +237,7 @@ function ModalPendencias({ aoFechar }: { aoFechar(): void }) {
             ))}
           </tbody>
         </table>
-        {!pendentes.length && <div className="vazio">Nada pendente.</div>}
+        {!pendentes.length && <div className="vazio">Nada pendente</div>}
       </div>
       {descartando && (
         <ConfirmarComMotivo

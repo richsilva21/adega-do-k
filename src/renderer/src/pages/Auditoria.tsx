@@ -80,7 +80,7 @@ export function Auditoria() {
               ))}
             </tbody>
           </table>
-          {!dados?.length && <Vazio>Nenhum registro.</Vazio>}
+          {!dados?.length && <Vazio>Nenhum registro</Vazio>}
         </div>
       )}
       {detalhe && (

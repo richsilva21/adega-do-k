@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@/lib/auth'
 import { mensagemErro } from '@/lib/erros'
 import { Campo } from '@/components/ui'
+import { LogoCompleto } from '@/components/Marca'
 import { useConexao } from '@/lib/conexao'
 
 export function Login() {
@@ -36,10 +37,11 @@ export function Login() {
 
   return (
     <div className="centro">
-      <form className="cartao login" onSubmit={enviar}>
-        <h1>🍷 Adega Caixa</h1>
-        <p className="muted">Entre com seu usuário. Sua conta funciona em qualquer computador da loja.</p>
-        <Campo rotulo="Usuário ou e-mail">
+      <form className="login" onSubmit={enviar}>
+        <div className="login-marca">
+          <LogoCompleto />
+        </div>
+        <Campo rotulo="Usuário">
           <input autoFocus={!login} value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" />
         </Campo>
         <Campo rotulo="Senha">
@@ -53,8 +55,8 @@ export function Login() {
         </Campo>
         {!online && (
           <div className="faixa faixa-alerta">
-            Sem internet. Para entrar é preciso conexão; depois de logado, o programa continua vendendo mesmo se a
-            internet cair.
+            Sem internet. Para entrar é preciso conexão; depois de entrar, o programa continua vendendo mesmo se a
+            internet cair
           </div>
         )}
         {erro && <div className="falha">{erro}</div>}
@@ -63,11 +65,11 @@ export function Login() {
         </button>
         {!cripto && (
           <div className="faixa faixa-alerta">
-            A criptografia do sistema não está disponível: a sessão não será lembrada neste computador.
+            A criptografia do Windows não está disponível: a sessão não será lembrada neste computador
           </div>
         )}
-        <div className="muted" style={{ fontSize: 12, textAlign: 'center' }}>
-          Versão {versao} · Esqueceu a senha? Peça ao administrador para redefini-la.
+        <div className="login-rodape">
+          Versão {versao} · Esqueceu a senha? Fale com o administrador
         </div>
       </form>
     </div>

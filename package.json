@@ -19,8 +19,12 @@
     "importar-legado": "node scripts/importar-legado.mjs"
   },
   "dependencies": {
+    "@fontsource/cinzel": "^5.1.0",
+    "@fontsource/ibm-plex-mono": "^5.1.0",
+    "@fontsource/ibm-plex-sans": "^5.1.0",
     "@supabase/supabase-js": "^2.46.1",
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.3.9",
+    "lucide-react": "^0.460.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.2.13",

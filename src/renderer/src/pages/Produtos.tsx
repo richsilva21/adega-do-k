@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { buscarTodos, q, rpc, sb } from '@/lib/supabase'
 import { formatarReais } from '@/lib/dinheiro'
 import { formatarDataHora } from '@/lib/datas'
@@ -93,7 +94,8 @@ export function Produtos() {
               Categorias
             </button>
             <button className="btn btn-primario" onClick={() => setEditando('novo')}>
-              + Novo produto
+              <Plus size={16} strokeWidth={1.5} />
+              Novo produto
             </button>
           </>
         )}
@@ -179,7 +181,7 @@ export function Produtos() {
               ))}
             </tbody>
           </table>
-          {!lista.length && <Vazio>Nenhum produto.</Vazio>}
+          {!lista.length && <Vazio>Nenhum produto</Vazio>}
         </div>
       )}
 
@@ -491,7 +493,7 @@ function HistoricoProduto({ produto, aoFechar }: { produto: Produto; aoFechar():
               ))}
             </tbody>
           </table>
-          {!dados.length && <Vazio>Sem movimentações.</Vazio>}
+          {!dados.length && <Vazio>Sem movimentações</Vazio>}
         </div>
       )}
     </Modal>

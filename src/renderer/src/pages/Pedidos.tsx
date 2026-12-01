@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Printer } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { q, rpc, sb } from '@/lib/supabase'
 import { formatarReais } from '@/lib/dinheiro'
@@ -93,7 +94,7 @@ export function Pedidos() {
               </tfoot>
             )}
           </table>
-          {!dados?.length && <Vazio>Nenhuma venda no período.</Vazio>}
+          {!dados?.length && <Vazio>Nenhuma venda no período</Vazio>}
         </div>
       )}
       {aberta && (
@@ -153,7 +154,8 @@ function DetalheVenda({ id, aoFechar, aoMudar }: { id: number; aoFechar(): void;
             </button>
           )}
           <button className="btn" disabled={ocupado} onClick={() => executar(() => imprimirVenda(v.id))}>
-            🖨 Imprimir
+            <Printer size={16} strokeWidth={1.5} />
+            Imprimir
           </button>
         </>
       }

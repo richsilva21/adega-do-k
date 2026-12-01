@@ -1,5 +1,20 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import {
+  BarChart3,
+  CircleUser,
+  LogOut,
+  ReceiptText,
+  ScanBarcode,
+  ScrollText,
+  Truck,
+  UserCog,
+  Users,
+  Wallet,
+  Wine,
+  type LucideIcon
+} from 'lucide-react'
+import { LogoCompacto } from './Marca'
 import { useAuth } from '@/lib/auth'
 import { NOME_PAPEL, type Papel } from '@/lib/tipos'
 import { useConexao } from '@/lib/conexao'
@@ -10,22 +25,22 @@ import type { EstadoAtualizacao } from '../../../shared/tipos-ipc'
 interface Item {
   para: string
   rotulo: string
-  icone: string
+  icone: LucideIcon
   tecla?: string
   papeis?: Papel[]
 }
 
 const ITENS: Item[] = [
-  { para: '/vender', rotulo: 'Vender', icone: '🛒', tecla: 'F1' },
-  { para: '/pedidos', rotulo: 'Pedidos', icone: '🧾', tecla: 'F7' },
-  { para: '/caixa', rotulo: 'Caixa', icone: '💰', tecla: 'F8' },
-  { para: '/produtos', rotulo: 'Produtos', icone: '🍷', tecla: 'F9' },
-  { para: '/clientes', rotulo: 'Clientes', icone: '👥' },
-  { para: '/fornecedores', rotulo: 'Fornecedores', icone: '🚚', papeis: ['admin', 'gerente'] },
-  { para: '/relatorios', rotulo: 'Relatórios', icone: '📊', papeis: ['admin', 'gerente'] },
-  { para: '/usuarios', rotulo: 'Usuários', icone: '🔐', papeis: ['admin'] },
-  { para: '/auditoria', rotulo: 'Auditoria', icone: '📜', papeis: ['admin'] },
-  { para: '/conta', rotulo: 'Minha conta', icone: '⚙️' }
+  { para: '/vender', rotulo: 'Vender', icone: ScanBarcode, tecla: 'F1' },
+  { para: '/pedidos', rotulo: 'Pedidos', icone: ReceiptText, tecla: 'F7' },
+  { para: '/caixa', rotulo: 'Caixa', icone: Wallet, tecla: 'F8' },
+  { para: '/produtos', rotulo: 'Produtos', icone: Wine, tecla: 'F9' },
+  { para: '/clientes', rotulo: 'Clientes', icone: Users },
+  { para: '/fornecedores', rotulo: 'Fornecedores', icone: Truck, papeis: ['admin', 'gerente'] },
+  { para: '/relatorios', rotulo: 'Relatórios', icone: BarChart3, papeis: ['admin', 'gerente'] },
+  { para: '/usuarios', rotulo: 'Usuários', icone: UserCog, papeis: ['admin'] },
+  { para: '/auditoria', rotulo: 'Auditoria', icone: ScrollText, papeis: ['admin'] },
+  { para: '/conta', rotulo: 'Minha conta', icone: CircleUser }
 ]
 
 export function Layout() {
@@ -53,31 +68,39 @@ export function Layout() {
 
   return (
     <div className="app">
-      <nav className="menu">
+      <aside className="menu">
         <div className="marca">
-          🍷 Adega Caixa
-          <small>
-            {perfil?.nome} · {perfil && NOME_PAPEL[perfil.papel]}
-          </small>
+          <LogoCompacto />
         </div>
-        {ITENS.filter((i) => !i.papeis || pode(...i.papeis)).map((i) => (
-          <NavLink key={i.para} to={i.para} title={i.rotulo}>
-            <span aria-hidden>{i.icone}</span>
-            <span className="rotulo">{i.rotulo}</span>
-            {i.tecla && <kbd>{i.tecla}</kbd>}
-          </NavLink>
-        ))}
+        <nav aria-label="Navegação">
+          {ITENS.filter((i) => !i.papeis || pode(...i.papeis)).map((i) => (
+            <NavLink key={i.para} to={i.para} title={i.rotulo}>
+              <i.icone size={18} strokeWidth={1.5} aria-hidden />
+              <span className="rotulo">{i.rotulo}</span>
+              {i.tecla && <kbd>{i.tecla}</kbd>}
+            </NavLink>
+          ))}
+        </nav>
         <div className="rodape-menu">
-          <button className="btn btn-peq" onClick={() => (online ? void sair() : setConfirmarSaida(true))}>
-            Sair
+          <div className="usuario">
+            <div className="usuario-nome">{perfil?.nome}</div>
+            <div className="usuario-papel">{perfil && NOME_PAPEL[perfil.papel]}</div>
+          </div>
+          <button
+            className="btn-icone"
+            title="Sair"
+            aria-label="Sair"
+            onClick={() => (online ? void sair() : setConfirmarSaida(true))}
+          >
+            <LogOut size={18} strokeWidth={1.5} />
           </button>
         </div>
-      </nav>
+      </aside>
       <main className="conteudo">
         <FaixaConexao />
         {atualizacao?.tipo === 'pronta' && (
           <div className="faixa faixa-info linha">
-            Nova versão {atualizacao.versao} pronta. Ela será instalada ao fechar o programa.
+            <span style={{ flex: 1 }}>Versão {atualizacao.versao} pronta. Ela será instalada ao fechar o programa</span>
             <button className="btn btn-peq" onClick={() => void window.adega.atualizacao.instalar()}>
               Reiniciar agora
             </button>

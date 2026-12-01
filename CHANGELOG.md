@@ -5,6 +5,13 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+### Alterado
+- Nova identidade visual a partir do logo da Adega do K: fundo grafite neutro, o dourado do "K" usado só na
+  ação de receber, na seleção e no total da venda; logo redesenhado plano (sem brilhos); filete dourado com a
+  coroa marcando o total e a conferência do caixa.
+- Ícones de linha (Lucide) no lugar dos emojis; fontes IBM Plex Sans/Mono e Cinzel (só no logo) embutidas no app.
+- Espaçamento em grade de 4 px, menu mais compacto, avisos e etiquetas discretos, textos revisados.
+
 ## [0.2.0] - 2026-12-01
 
 ### Adicionado

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { Minus, Plus, Printer } from 'lucide-react'
+import { Filete } from '@/components/Marca'
 import { rpc, sb } from '@/lib/supabase'
 import { formatarReais } from '@/lib/dinheiro'
 import { formatarDataHora } from '@/lib/datas'
@@ -92,10 +94,12 @@ export function Caixa() {
         </span>
         <span className="espaco" />
         <button className="btn" onClick={() => setMov('suprimento')}>
-          + Suprimento
+          <Plus size={16} strokeWidth={1.5} />
+          Suprimento
         </button>
         <button className="btn" onClick={() => setMov('sangria')}>
-          − Sangria
+          <Minus size={16} strokeWidth={1.5} />
+          Sangria
         </button>
         <button
           className="btn btn-primario"
@@ -435,7 +439,8 @@ function ResultadoFechamento({ r, aoFechar }: { r: ResumoCaixa; aoFechar(): void
               })
             }
           >
-            🖨 Imprimir
+            <Printer size={16} strokeWidth={1.5} />
+            Imprimir
           </button>
           <button className="btn btn-primario" onClick={aoFechar}>
             Concluir
@@ -443,6 +448,7 @@ function ResultadoFechamento({ r, aoFechar }: { r: ResumoCaixa; aoFechar(): void
         </>
       }
     >
+      <Filete rotulo="Conferência" coroa />
       <div className="tabela-wrap">
         <table className="tabela">
           <thead>

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Plus } from 'lucide-react'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { loginParaEmail, q, sb } from '@/lib/supabase'
 import { formatarDataHora } from '@/lib/datas'
@@ -35,10 +36,11 @@ export function Usuarios() {
         <h1>Usuários</h1>
         <span className="espaco" />
         <button className="btn btn-primario" onClick={() => setEditando('novo')}>
-          + Novo usuário
+          <Plus size={16} strokeWidth={1.5} />
+          Novo usuário
         </button>
       </div>
-      <div className="cartao muted" style={{ fontSize: 14 }}>
+      <div className="texto-ajuda">
         <b>Administrador</b>: tudo. <b>Gerente</b>: cadastros, estoque, cancelamentos, devoluções e relatórios.{' '}
         <b>Operador</b>: vendas, caixa (abrir, suprimento, sangria, fechar), clientes e consulta de produtos.
       </div>

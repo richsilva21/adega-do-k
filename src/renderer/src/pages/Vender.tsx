@@ -12,6 +12,8 @@ import { useSincronizacao } from '@/components/Sincronizador'
 import type { DadosVendaOffline } from '../../../shared/tipos-ipc'
 import { FORMAS, NOME_FORMA, type Forma, type Pagamento, type Pessoa, type Produto, type Venda, type VendaItem } from '@/lib/tipos'
 import { CampoDinheiro, Campo, Modal, useAcao, useAvisos } from '@/components/ui'
+import { Filete } from '@/components/Marca'
+import { Minus, Plus, Printer, Search, Trash2, X } from 'lucide-react'
 
 interface ItemCarrinho {
   produto_id: number
@@ -259,26 +261,38 @@ export function Vender() {
           <h1>Vender</h1>
           {pedidoId && <span className="etiqueta etiqueta-info">Pedido #{pedidoId}</span>}
           <span className="espaco" />
-          <span className="muted">
-            <kbd>F2</kbd> busca · <kbd>F4</kbd> pagar · <kbd>F6</kbd> salvar pedido · <kbd>3*</kbd> quantidade
-          </span>
+          <div className="dica-atalhos">
+            <span>
+              <kbd>F2</kbd> buscar
+            </span>
+            <span>
+              <kbd>F4</kbd> receber
+            </span>
+            <span>
+              <kbd>F6</kbd> salvar pedido
+            </span>
+            <span>
+              <kbd>3*</kbd> quantidade
+            </span>
+          </div>
         </div>
         {caixa === null && online && (
-          <div className="faixa faixa-alerta">
-            Nenhum caixa aberto. Você pode montar e salvar pedidos, mas para receber é preciso{' '}
-            <Link to="/caixa">abrir o caixa</Link>.
+          <div className="faixa faixa-info">
+            Nenhum caixa aberto. Dá para montar e salvar pedidos; para receber, <Link to="/caixa">abra o caixa</Link>
           </div>
         )}
         {caixa === null && !online && (
           <div className="faixa faixa-alerta">
-            Sem internet e sem caixa aberto conhecido neste computador: não é possível receber até a conexão voltar.
+            Sem internet e sem caixa aberto conhecido neste computador: não é possível receber até a conexão voltar
           </div>
         )}
+        <div className="busca">
+          <Search size={20} strokeWidth={1.5} aria-hidden />
         <input
           ref={buscaRef}
           autoFocus
           className="busca-grande"
-          placeholder="Código de barras, nome ou marca…"
+          placeholder="Código de barras, nome ou marca"
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
           onKeyDown={(e) => {
@@ -296,38 +310,43 @@ export function Vender() {
             }
           }}
         />
+        </div>
         <div className="resultados">
           {resultados.map((p, i) => (
             <button key={p.id} className={`produto-btn ${i === selecionado ? 'sel' : ''}`} onClick={() => adicionar(p)}>
               <span>{p.nome}</span>
-              <small>
-                {p.marca ?? ''} {p.codigo_barras ? `· ${p.codigo_barras}` : ''}
-              </small>
-              <strong>{formatarReais(p.preco_centavos)}</strong>
-              <small className={p.estoque <= p.estoque_minimo ? 'neg' : ''}>Estoque: {p.estoque}</small>
+              <small>{[p.marca, p.codigo_barras].filter(Boolean).join(' · ') || '—'}</small>
+              <span className="preco num" style={{ textAlign: 'left' }}>
+                {formatarReais(p.preco_centavos)}
+              </span>
+              <small className={p.estoque <= p.estoque_minimo ? 'neg' : ''}>{p.estoque} em estoque</small>
             </button>
           ))}
-          {!resultados.length && <div className="vazio">Nenhum produto encontrado.</div>}
+          {!resultados.length && <div className="vazio">Nenhum produto encontrado</div>}
         </div>
       </section>
 
       <aside className="pdv-dir">
-        <h2>Itens ({carrinho.reduce((s, i) => s + i.quantidade, 0)})</h2>
+        <div className="pdv-dir-cab">
+          <h2>Itens</h2>
+          <span className="muted mono">{carrinho.reduce((s, i) => s + i.quantidade, 0)} un.</span>
+        </div>
         <div className="carrinho">
           {carrinho.map((i) => (
             <div key={i.produto_id} className="item-carrinho">
               <span className="nome">{i.nome}</span>
-              <strong className="num">{formatarReais(i.preco_centavos * i.quantidade)}</strong>
+              <span className="num">{formatarReais(i.preco_centavos * i.quantidade)}</span>
               <div className="qtd">
                 <button
                   className="btn btn-peq"
+                  aria-label="Diminuir"
                   onClick={() =>
                     setCarrinho((c) =>
                       c.map((x) => (x.produto_id === i.produto_id ? { ...x, quantidade: Math.max(1, x.quantidade - 1) } : x))
                     )
                   }
                 >
-                  −
+                  <Minus size={16} strokeWidth={1.5} />
                 </button>
                 <input
                   value={i.quantidade}
@@ -339,34 +358,38 @@ export function Vender() {
                 />
                 <button
                   className="btn btn-peq"
+                  aria-label="Aumentar"
                   onClick={() =>
                     setCarrinho((c) => c.map((x) => (x.produto_id === i.produto_id ? { ...x, quantidade: x.quantidade + 1 } : x)))
                   }
                 >
-                  +
+                  <Plus size={16} strokeWidth={1.5} />
                 </button>
-                <span className="muted">× {formatarReais(i.preco_centavos)}</span>
+                <span className="muted num" style={{ marginLeft: 4 }}>
+                  × {formatarReais(i.preco_centavos)}
+                </span>
               </div>
-              <div className="linha" style={{ justifyContent: 'flex-end' }}>
-                {i.quantidade > i.estoque && <span className="etiqueta etiqueta-alerta">Estoque: {i.estoque}</span>}
+              <div className="acoes" style={{ justifyContent: 'flex-end', alignItems: 'center' }}>
+                {i.quantidade > i.estoque && <span className="etiqueta etiqueta-alerta">{i.estoque} em estoque</span>}
                 <button
                   className="btn-icone"
                   title="Remover item"
+                  aria-label="Remover item"
                   onClick={() => setCarrinho((c) => c.filter((x) => x.produto_id !== i.produto_id))}
                 >
-                  🗑
+                  <Trash2 size={16} strokeWidth={1.5} />
                 </button>
               </div>
             </div>
           ))}
-          {!carrinho.length && <div className="vazio">Leia um código de barras ou clique em um produto.</div>}
+          {!carrinho.length && <div className="vazio">Leia o código de barras ou escolha um produto</div>}
         </div>
 
         <div className="linha">
           <Campo rotulo="Desconto">
             <CampoDinheiro valor={desconto} aoMudar={setDesconto} />
           </Campo>
-          <div className="acoes" style={{ alignSelf: 'flex-end' }}>
+          <div className="acoes">
             {[5, 10].map((p) => (
               <button key={p} className="btn btn-peq" onClick={() => setDesconto(percentualDe(subtotal, p))}>
                 {p}%
@@ -376,7 +399,7 @@ export function Vender() {
         </div>
         <Campo rotulo="Cliente (opcional)">
           <select value={clienteId ?? ''} onChange={(e) => setClienteId(e.target.value ? Number(e.target.value) : null)}>
-            <option value="">— Consumidor —</option>
+            <option value="">Consumidor final</option>
             {clientes.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.nome}
@@ -389,14 +412,15 @@ export function Vender() {
           <input value={observacao} onChange={(e) => setObservacao(e.target.value)} maxLength={300} />
         </Campo>
 
-        <div>
+        <div className="total-bloco">
+          <Filete coroa />
           {descontoValido > 0 && (
-            <div className="linha muted" style={{ justifyContent: 'space-between' }}>
+            <div className="subtotais num">
               <span>Subtotal {formatarReais(subtotal)}</span>
               <span>Desconto − {formatarReais(descontoValido)}</span>
             </div>
           )}
-          <div className="total-grande">
+          <div className="total-grande num">
             <span>Total</span>
             <span>{formatarReais(total)}</span>
           </div>
@@ -564,7 +588,8 @@ export function Vender() {
                 }
                 disabled={ocupado}
               >
-                🖨 Imprimir comprovante
+                <Printer size={16} strokeWidth={1.5} />
+                Imprimir comprovante
               </button>
               <button
                 className="btn btn-primario"
@@ -707,7 +732,7 @@ function ModalPagamento(props: {
                       disabled={ocupado}
                       aria-label="Remover pagamento"
                     >
-                      ×
+                      <X size={16} strokeWidth={1.5} />
                     </button>
                   </td>
                 </tr>
