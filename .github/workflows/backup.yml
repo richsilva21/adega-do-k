@@ -51,11 +51,12 @@ jobs:
           /usr/lib/postgresql/17/bin/pg_dump --format=custom --no-owner --no-privileges \
             --schema=public --schema=auth --file="$ARQ"
           /usr/lib/postgresql/17/bin/pg_restore --list "$ARQ" > /dev/null   # valida o arquivo
-          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+          # a frase vai por stdin (fd 0) e não aparece na linha de comando do processo
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
             --symmetric --cipher-algo AES256 --output "$ARQ.gpg" "$ARQ"
           shred -u "$ARQ"
           echo "ARQ=$ARQ.gpg" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: backup-${{ github.run_id }}
           path: ${{ env.ARQ }}
@@ -73,7 +74,7 @@ jobs:
       contents: write
       actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 1
       - name: Reativar agendamento do backup

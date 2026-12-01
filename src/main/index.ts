@@ -1,9 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell, Menu } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell, Menu } from 'electron'
+import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { promises as fs } from 'node:fs'
 import { autoUpdater } from 'electron-updater'
 import type { ConfigServidor, EstadoAtualizacao, OperacaoOffline } from '../shared/tipos-ipc'
-import { ArquivoCriptografado } from './armazenamento-local'
+import { ArquivoCriptografado, gravarDuravel } from './armazenamento-local'
 
 const ARQ_SESSAO = () => join(app.getPath('userData'), 'sessao.bin')
 const ARQ_CONFIG = () => join(app.getPath('userData'), 'config.json')
@@ -14,6 +15,17 @@ let cache: ArquivoCriptografado<Record<string, unknown>>
 let permitirFechar = false
 
 const LIMITE_CACHE = 20 * 1024 * 1024 // 20 MB por chave
+const LIMITE_SESSAO = 64 * 1024
+/** Nomes de chave aceitos no armazenamento local (evita __proto__ e lixo). */
+const CHAVE_VALIDA = /^[a-z0-9][a-z0-9:._-]{0,99}$/i
+
+function validarChave(chave: unknown): string {
+  const c = String(chave)
+  if (!CHAVE_VALIDA.test(c) || c === '__proto__' || c === 'constructor' || c === 'prototype') {
+    throw new Error('Chave inválida.')
+  }
+  return c
+}
 
 function validarOperacao(op: OperacaoOffline): OperacaoOffline {
   if (!op || typeof op !== 'object') throw new Error('Operação inválida.')
@@ -29,7 +41,10 @@ let sessaoMemoria: Record<string, string> | null = null
 // ---------------------------------------------------------------------------
 // Instância única (evita dois caixas abertos na mesma máquina)
 // ---------------------------------------------------------------------------
-if (!app.requestSingleInstanceLock()) {
+// A segunda cópia só traz a primeira para a frente e encerra, sem abrir janela nem
+// tocar nos arquivos locais (duas cópias gravando a fila poderiam perder operações).
+const instanciaPrincipal = app.requestSingleInstanceLock()
+if (!instanciaPrincipal) {
   app.quit()
 } else {
   app.on('second-instance', () => {
@@ -41,9 +56,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 async function gravarAtomico(caminho: string, dados: string | Buffer) {
-  const tmp = `${caminho}.tmp`
-  await fs.writeFile(tmp, dados)
-  await fs.rename(tmp, caminho)
+  await gravarDuravel(caminho, dados)
 }
 
 // ---------------------------------------------------------------------------
@@ -151,15 +164,31 @@ function criarJanela() {
     if (url.startsWith('https://')) void shell.openExternal(url)
     return { action: 'deny' }
   })
+  // Só a própria página do app pode ser carregada (mudanças de rota usam #hash e não navegam).
   janela.webContents.on('will-navigate', (e, url) => {
-    const atual = janela?.webContents.getURL() ?? ''
-    if (new URL(url).origin !== new URL(atual).origin) e.preventDefault()
+    if (!enderecoDoApp(url)) e.preventDefault()
+  })
+  janela.webContents.on('will-redirect', (e, url) => {
+    if (!enderecoDoApp(url)) e.preventDefault()
   })
 
   if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) {
     void janela.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
     void janela.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}
+
+function enderecoDoApp(url: string): boolean {
+  try {
+    const u = new URL(url)
+    if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) {
+      return u.origin === new URL(process.env['ELECTRON_RENDERER_URL']).origin
+    }
+    const pagina = pathToFileURL(join(__dirname, '../renderer/index.html'))
+    return u.protocol === 'file:' && u.pathname === pagina.pathname
+  } catch {
+    return false
   }
 }
 
@@ -215,7 +244,13 @@ async function verificarAtualizacao() {
 // IPC (somente a janela do próprio app pode chamar)
 // ---------------------------------------------------------------------------
 function origemConfiavel(e: Electron.IpcMainInvokeEvent) {
-  return janela !== null && e.sender === janela.webContents
+  return (
+    janela !== null &&
+    e.sender === janela.webContents &&
+    e.senderFrame !== null &&
+    e.senderFrame === e.sender.mainFrame &&
+    enderecoDoApp(e.senderFrame.url)
+  )
 }
 
 function registrarIpc() {
@@ -227,13 +262,15 @@ function registrarIpc() {
 
   handle('app:versao', () => app.getVersion())
 
-  handle('sessao:obter', async (chave: string) => (await lerSessao())[String(chave)] ?? null)
+  handle('sessao:obter', async (chave: string) => (await lerSessao())[validarChave(chave)] ?? null)
   handle('sessao:gravar', async (chave: string, valor: string) => {
-    ;(await lerSessao())[String(chave)] = String(valor)
+    const v = String(valor)
+    if (v.length > LIMITE_SESSAO) throw new Error('Sessão grande demais.')
+    ;(await lerSessao())[validarChave(chave)] = v
     await salvarSessao()
   })
   handle('sessao:remover', async (chave: string) => {
-    delete (await lerSessao())[String(chave)]
+    delete (await lerSessao())[validarChave(chave)]
     await salvarSessao()
   })
   handle('sessao:cripto', () => safeStorage.isEncryptionAvailable())
@@ -254,11 +291,12 @@ function registrarIpc() {
   })
   handle('fila:atualizar', (id: string, mudancas: Partial<OperacaoOffline>) =>
     fila.alterar((ops) => {
+      if (!mudancas || typeof mudancas !== 'object') return
       const op = ops.find((o) => o.id === id)
       if (!op) return
       if (mudancas.status === 'pendente' || mudancas.status === 'erro') op.status = mudancas.status
       if ('erro' in mudancas) op.erro = typeof mudancas.erro === 'string' ? mudancas.erro.slice(0, 1000) : undefined
-      if (typeof mudancas.tentativas === 'number') op.tentativas = mudancas.tentativas
+      if (Number.isInteger(mudancas.tentativas) && (mudancas.tentativas as number) >= 0) op.tentativas = mudancas.tentativas as number
     })
   )
   handle('fila:remover', (id: string) =>
@@ -268,11 +306,12 @@ function registrarIpc() {
     })
   )
 
-  handle('cache:obter', async (chave: string) => (await cache.ler())[String(chave)] ?? null)
+  handle('cache:obter', async (chave: string) => (await cache.ler())[validarChave(chave)] ?? null)
   handle('cache:gravar', (chave: string, valor: unknown) => {
+    const k = validarChave(chave)
     if (JSON.stringify(valor ?? null).length > LIMITE_CACHE) throw new Error('Dados grandes demais para o cache.')
     return cache.alterar((c) => {
-      c[String(chave)] = valor
+      c[k] = valor
     })
   })
 
@@ -288,8 +327,17 @@ function registrarIpc() {
   })
 }
 
+// Nenhuma janela pode embutir <webview> nem abrir conteúdo remoto com privilégios.
+app.on('web-contents-created', (_, contents) => {
+  contents.on('will-attach-webview', (e) => e.preventDefault())
+})
+
 app.whenReady().then(() => {
+  if (!instanciaPrincipal) return
   Menu.setApplicationMenu(null)
+  // O app não usa câmera, microfone, localização, notificações etc.
+  session.defaultSession.setPermissionRequestHandler((_wc, _permissao, responder) => responder(false))
+  session.defaultSession.setPermissionCheckHandler(() => false)
   fila = new ArquivoCriptografado<OperacaoOffline[]>(join(app.getPath('userData'), 'fila-offline.bin'), () => [])
   cache = new ArquivoCriptografado<Record<string, unknown>>(join(app.getPath('userData'), 'cache-offline.bin'), () => ({}))
   registrarIpc()

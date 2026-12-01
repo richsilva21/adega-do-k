@@ -15,11 +15,10 @@ npm install
 copy .env.example .env      # preencha VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY
 ```
 
-> **npm 11+** bloqueia scripts de instalação não aprovados. O `package.json` já aprova `electron` e `esbuild`
-> (campo `allowScripts`). Se atualizar essas dependências, rode `npm install-scripts approve electron esbuild`.
+> **npm 11+** bloqueia scripts de instalação não aprovados (campo `allowScripts` do `package.json`). O
+> `electron-winstaller` fica negado de propósito: o instalador usa NSIS, não Squirrel.
 >
-> **Node 24+**: o instalador do Electron pode falhar silenciosamente ao extrair o binário
-> (`Electron failed to install correctly`). Solução: extraia
+> Se o Electron reclamar `Electron failed to install correctly`, extraia
 > `%LOCALAPPDATA%\electron\Cache\<hash>\electron-vXX-win32-x64.zip` em `node_modules\electron\dist` e crie
 > `node_modules\electron\path.txt` com o conteúdo `electron.exe`.
 

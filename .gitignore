@@ -13,3 +13,9 @@ backups/
 Thumbs.db
 supabase/.temp/
 supabase/.branches/
+# certificados e chaves nunca vão para o repositório
+*.pfx
+*.p12
+*.pem
+*.key
+*.gpg

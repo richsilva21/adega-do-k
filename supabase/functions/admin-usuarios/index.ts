@@ -48,6 +48,14 @@ function validarSenha(senha: unknown): string {
   return senha
 }
 
+function validarId(id: unknown): string {
+  const s = String(id ?? '')
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)) {
+    throw new ErroCliente('Usuário inválido.')
+  }
+  return s
+}
+
 function validarPapel(papel: unknown): Papel {
   if (!PAPEIS.includes(papel as Papel)) throw new ErroCliente('Perfil inválido.')
   return papel as Papel
@@ -105,6 +113,7 @@ Deno.serve(async (req) => {
     const corpo = await req.json().catch(() => {
       throw new ErroCliente('Requisição inválida.')
     })
+    if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) throw new ErroCliente('Requisição inválida.')
 
     switch (corpo.acao) {
       case 'criar': {
@@ -133,7 +142,7 @@ Deno.serve(async (req) => {
       }
 
       case 'atualizar': {
-        const id = String(corpo.id ?? '')
+        const id = validarId(corpo.id)
         const { data: alvo, error: ea } = await servico.from('perfis').select('*').eq('id', id).single()
         if (ea || !alvo) throw new ErroCliente('Usuário não encontrado.', 404)
 
@@ -171,8 +180,10 @@ Deno.serve(async (req) => {
       }
 
       case 'redefinir_senha': {
-        const id = String(corpo.id ?? '')
+        const id = validarId(corpo.id)
         const senha = validarSenha(corpo.senha)
+        const { data: alvo } = await servico.from('perfis').select('id').eq('id', id).maybeSingle()
+        if (!alvo) throw new ErroCliente('Usuário não encontrado.', 404)
         const { error } = await servico.auth.admin.updateUserById(id, { password: senha })
         if (error) throw error
         await auditar(perfil.id, 'senha_redefinida', id, {})

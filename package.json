@@ -22,8 +22,8 @@
     "@fontsource/cinzel": "^5.1.0",
     "@fontsource/ibm-plex-mono": "^5.1.0",
     "@fontsource/ibm-plex-sans": "^5.1.0",
-    "@supabase/supabase-js": "^2.46.1",
-    "electron-updater": "^6.3.9",
+    "@supabase/supabase-js": "^2.120.0",
+    "electron-updater": "^6.8.11",
     "lucide-react": "^0.460.0"
   },
   "devDependencies": {
@@ -31,19 +31,18 @@
     "@types/node": "^22.9.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "@vitejs/plugin-react": "^4.3.3",
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8",
-    "electron-vite": "^2.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.28.0",
+    "react-router-dom": "^7.18.7",
     "typescript": "^5.6.3",
-    "vite": "^5.4.11",
-    "vitest": "^2.1.5"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   },
   "allowScripts": {
-    "electron@33.4.11": true,
-    "esbuild@0.21.5": true
+    "electron-winstaller": false
   }
 }

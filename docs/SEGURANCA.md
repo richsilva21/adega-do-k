@@ -23,6 +23,31 @@ O repositório não contém credenciais. `.env` está no `.gitignore`.
 - Electron endurecido (sandbox, isolamento de contexto, CSP, sem navegação externa).
 - CSV exportado protegido contra injeção de fórmulas; comprovante com HTML escapado e impresso sem JavaScript.
 
+## Endurecimento do aplicativo
+
+- **Electron 45** (Chromium 156) com fusíveis: o executável não roda como Node.js, ignora `NODE_OPTIONS` e
+  `--inspect`, só carrega código de dentro do `app.asar` e verifica a integridade desse arquivo.
+- Navegação travada na própria página do app; `<webview>` proibido; câmera, microfone, localização e demais
+  permissões negadas.
+- IPC aceita apenas o quadro principal da janela do app; chaves do armazenamento local validadas.
+- Uma única cópia do programa por usuário do Windows (a segunda se fecha antes de abrir arquivos).
+- Sessão, fila offline e cache gravados de forma atômica com `fsync`.
+
+## Banco
+
+- RLS em todas as tabelas; `anon` sem acesso; funções internas sem permissão de execução para o app.
+- Limites de tamanho em textos livres e validação das configurações da loja (migração `20261202000001`).
+
+## Repositório e automações
+
+- Nenhum segredo no histórico do Git (verificado); `.gitignore` cobre `.env`, certificados e chaves.
+- Ações do GitHub fixadas por hash de commit; permissões mínimas por workflow.
+- Frase do backup passada ao `gpg` por stdin, não pela linha de comando.
+- Dependabot abre pull requests semanais com atualizações de dependências.
+- Ressalva conhecida: `npm audit` aponta `minimatch` (severidade moderada) dentro do `electron-builder`, usado só
+  para gerar o instalador (partes de macOS); não vai para o app instalado. A “correção” sugerida voltaria a uma
+  versão do electron-builder com falhas graves, por isso foi mantida.
+
 ## LGPD
 
 Clientes e fornecedores podem conter dados pessoais (nome, CPF, telefone, e-mail).

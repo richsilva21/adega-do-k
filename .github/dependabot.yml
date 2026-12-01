@@ -1,0 +1,15 @@
+# Atualizações automáticas de segurança: abre pull requests semanais para revisão.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      ferramentas-electron:
+        patterns: ['electron', 'electron-builder', 'electron-updater', 'electron-vite']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

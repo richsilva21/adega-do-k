@@ -18,7 +18,7 @@ const ESTILO = `
 `
 
 function pagina(corpo: string) {
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Comprovante</title><style>${ESTILO}</style></head><body>${corpo}</body></html>`
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Comprovante</title><style>${ESTILO}</style></head><body>${corpo}</body></html>`
 }
 
 export interface DadosComprovante {

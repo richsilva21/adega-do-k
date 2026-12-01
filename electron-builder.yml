@@ -10,7 +10,16 @@ files:
   - out/**/*
   - package.json
   - '!**/*.map'
+asar: true
 asarUnpack: []
+# Fusíveis de segurança do Electron (gravados no executável):
+electronFuses:
+  runAsNode: false                            # o .exe não pode ser usado como Node.js
+  enableNodeOptionsEnvironmentVariable: false # ignora NODE_OPTIONS
+  enableNodeCliInspectArguments: false        # ignora --inspect (depurador)
+  enableEmbeddedAsarIntegrityValidation: true # recusa app.asar adulterado
+  onlyLoadAppFromAsar: true                   # não carrega código fora do app.asar
+  enableCookieEncryption: true
 win:
   icon: build/icon.ico
   target:

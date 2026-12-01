@@ -64,7 +64,7 @@ export class ArquivoCriptografado<T> {
   }
 }
 
-async function gravarDuravel(caminho: string, conteudo: Buffer) {
+export async function gravarDuravel(caminho: string, conteudo: string | Buffer) {
   await fs.mkdir(dirname(caminho), { recursive: true })
   const tmp = `${caminho}.tmp`
   const h = await fs.open(tmp, 'w')

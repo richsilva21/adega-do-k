@@ -5,6 +5,21 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+### Segurança
+- Electron 33 → 45 (Chromium 156), electron-builder 26, electron-updater 6.8, Vite 8, Vitest 5,
+  react-router 7.18 — corrigem falhas conhecidas, inclusive integridade do ASAR e redirecionamento aberto.
+- Fusíveis do Electron ativados (sem RunAsNode, sem NODE_OPTIONS/--inspect, integridade do ASAR).
+- Navegação travada na página do app, `<webview>` bloqueado, permissões de câmera/microfone/etc. negadas,
+  IPC só do quadro principal, chaves do armazenamento local validadas, comprovante com CSP própria.
+- Banco: limites de tamanho em textos livres, validação das configurações da loja, descarte offline limitado.
+- Edge Function: validação do identificador do usuário.
+- GitHub Actions fixadas por hash (v5), frase do backup via stdin, Dependabot.
+
+### Corrigido
+- Abrir o programa com ele já aberto iniciava uma segunda cópia que podia gravar a fila offline em paralelo
+  (risco de perder operações). Agora a segunda cópia só traz a primeira para a frente.
+- Sessão e configuração gravadas com fsync (resistem a queda de energia).
+
 ## [0.3.0] - 2026-12-01
 
 ### Alterado
