@@ -28,11 +28,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - name: Build e publicação no GitHub Releases
-        run: >
-          npx electron-vite build &&
+        shell: bash
+        run: |
+          npx electron-vite build
           npx electron-builder --win --publish always
-          -c.publish.owner=${{ github.repository_owner }}
-          -c.publish.repo=${{ github.event.repository.name }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Opcionais: embutem o servidor no instalador (a chave anon é pública por natureza).

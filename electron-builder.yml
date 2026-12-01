@@ -1,6 +1,5 @@
 # Geração do instalador Windows (NSIS) e publicação no GitHub Releases.
-# owner/repo são passados pelo workflow de release (-c.publish.owner / -c.publish.repo),
-# ou defina-os aqui se for publicar manualmente.
+# Os releases (e as atualizações automáticas do app) vêm de github.com/richsilva21/adega-do-k.
 appId: br.adegacaixa.app
 productName: Adega Caixa
 copyright: Adega Caixa
@@ -29,4 +28,6 @@ nsis:
   deleteAppDataOnUninstall: false
 publish:
   provider: github
+  owner: richsilva21
+  repo: adega-do-k
   releaseType: release
