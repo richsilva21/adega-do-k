@@ -5,6 +5,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+## [0.3.1] - 2026-12-01
+
 ### Segurança
 - Electron 33 → 45 (Chromium 156), electron-builder 26, electron-updater 6.8, Vite 8, Vitest 5,
   react-router 7.18 — corrigem falhas conhecidas, inclusive integridade do ASAR e redirecionamento aberto.
