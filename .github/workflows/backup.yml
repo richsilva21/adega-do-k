@@ -1,9 +1,11 @@
 name: Backup do banco
 
 # Backup diário criptografado do banco Supabase (complementa os backups do próprio Supabase).
-# Segredos necessários (Settings > Secrets and variables > Actions):
-#   SUPABASE_DB_URL      string de conexão do Postgres (Project Settings > Database > Connection string, "Session pooler")
-#   BACKUP_PASSPHRASE    frase longa usada para criptografar o arquivo (guarde-a fora do GitHub!)
+# Configuração (Settings > Secrets and variables > Actions):
+#   Variáveis: SUPABASE_DB_HOST  servidor do "Session pooler" (ex.: aws-1-us-east-2.pooler.supabase.com)
+#              SUPABASE_DB_USER  usuário do pooler (postgres.<project-ref>)
+#   Segredos:  SUPABASE_DB_PASSWORD  senha do banco (só a senha; símbolos não atrapalham)
+#              BACKUP_PASSPHRASE     frase longa usada para criptografar o arquivo (guarde-a fora do GitHub!)
 on:
   schedule:
     - cron: '30 6 * * *' # 03:30 em Brasília
@@ -16,13 +18,15 @@ jobs:
   backup:
     runs-on: ubuntu-latest
     steps:
-      - name: Verificar segredos
+      - name: Verificar configuração
         env:
-          DB: ${{ secrets.SUPABASE_DB_URL }}
+          HOST: ${{ vars.SUPABASE_DB_HOST }}
+          USUARIO: ${{ vars.SUPABASE_DB_USER }}
+          SENHA: ${{ secrets.SUPABASE_DB_PASSWORD }}
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
-          if [ -z "$DB" ] || [ -z "$PASS" ]; then
-            echo "::error::Configure SUPABASE_DB_URL e BACKUP_PASSPHRASE nos segredos do repositório."; exit 1
+          if [ -z "$HOST" ] || [ -z "$USUARIO" ] || [ -z "$SENHA" ] || [ -z "$PASS" ]; then
+            echo "::error::Configure as variáveis SUPABASE_DB_HOST e SUPABASE_DB_USER e os segredos SUPABASE_DB_PASSWORD e BACKUP_PASSPHRASE."; exit 1
           fi
       - name: Instalar cliente PostgreSQL 17
         run: |
@@ -32,13 +36,19 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
       - name: Gerar e criptografar backup
         env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          # variáveis padrão do libpq: a senha não passa por URL, então símbolos não quebram nada
+          PGHOST: ${{ vars.SUPABASE_DB_HOST }}
+          PGPORT: '5432'
+          PGUSER: ${{ vars.SUPABASE_DB_USER }}
+          PGDATABASE: postgres
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGSSLMODE: require
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           set -euo pipefail
           ARQ="adega-$(date -u +%Y%m%d-%H%M%S).dump"
           # schemas public (dados da loja) e auth (contas de usuário)
-          /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-privileges \
+          /usr/lib/postgresql/17/bin/pg_dump --format=custom --no-owner --no-privileges \
             --schema=public --schema=auth --file="$ARQ"
           /usr/lib/postgresql/17/bin/pg_restore --list "$ARQ" > /dev/null   # valida o arquivo
           gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \

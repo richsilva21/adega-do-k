@@ -15,12 +15,14 @@ Trocar ou formatar um computador não perde nada; basta instalar o app e fazer l
 
 ## Configurar o backup do GitHub
 
-1. Painel Supabase → **Connect** (ou *Project Settings → Database*) → copie a *connection string* do
-   **Session pooler** (porta 5432) e substitua `[YOUR-PASSWORD]` pela senha do banco.
-2. GitHub → *Settings → Secrets and variables → Actions → New repository secret*:
-   - `SUPABASE_DB_URL` = a string acima
-   - `BACKUP_PASSPHRASE` = frase longa e aleatória. **Guarde-a também fora do GitHub** (gerenciador de senhas):
-     sem ela o backup não pode ser aberto.
+1. Painel Supabase → **Connect → Connection string → Session pooler**: anote o servidor
+   (ex.: `aws-1-us-east-2.pooler.supabase.com`) e o usuário (`postgres.<project-ref>`).
+2. GitHub → *Settings → Secrets and variables → Actions*:
+   - **Variables**: `SUPABASE_DB_HOST` (servidor) e `SUPABASE_DB_USER` (usuário)
+   - **Secrets**: `SUPABASE_DB_PASSWORD` = **só a senha do banco** (se não souber, redefina em
+     *Project Settings → Database → Reset database password*)
+   - **Secrets**: `BACKUP_PASSPHRASE` = frase longa e aleatória. **Guarde-a também fora do GitHub**
+     (gerenciador de senhas): sem ela o backup não pode ser aberto.
 3. *Actions → Backup do banco → Run workflow* para testar. O arquivo aparece em *Artifacts* da execução.
 
 Recomenda-se baixar um backup por mês e guardar em mídia externa/outro serviço.
