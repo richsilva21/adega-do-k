@@ -1,0 +1,14 @@
+# Configuração mínima para a Supabase CLI (npx supabase ...).
+# As configurações do projeto hospedado (Auth, senhas, cadastro público) são feitas
+# no painel do Supabase — veja docs/CONFIGURACAO-SUPABASE.md.
+project_id = "adega-caixa"
+
+[auth]
+# Ambiente local (supabase start): cadastro público desligado, como em produção.
+enable_signup = false
+
+[auth.email]
+enable_signup = false
+
+[functions.admin-usuarios]
+verify_jwt = true
