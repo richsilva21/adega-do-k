@@ -32,9 +32,10 @@ export type Papel = 'admin' | 'gerente' | 'operador'
 export class Banco {
   private constructor(readonly db: PGlite) {}
 
-  static async criar(): Promise<Banco> {
+  static async criar(antesDasMigracoes?: (db: PGlite) => Promise<void>): Promise<Banco> {
     const db = new PGlite()
     await db.exec(SHIM)
+    if (antesDasMigracoes) await antesDasMigracoes(db)
     const dir = join(__dirname, '..', '..', 'supabase', 'migrations')
     for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) {
       await db.exec(readFileSync(join(dir, f), 'utf8'))

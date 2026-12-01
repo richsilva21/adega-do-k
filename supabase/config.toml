@@ -7,8 +7,5 @@ project_id = "adega-caixa"
 # Ambiente local (supabase start): cadastro público desligado, como em produção.
 enable_signup = false
 
-[auth.email]
-enable_signup = false
-
 [functions.admin-usuarios]
 verify_jwt = true
