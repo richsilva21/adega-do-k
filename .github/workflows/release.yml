@@ -1,0 +1,44 @@
+name: Release
+
+# Publica uma nova versão quando uma tag vX.Y.Z é enviada:
+#   npm version patch   (ou minor/major)  ->  git push --follow-tags
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Conferir versão da tag
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          PKG=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "$PKG" ]; then echo "Tag v$TAG difere do package.json ($PKG)"; exit 1; fi
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Build e publicação no GitHub Releases
+        run: >
+          npx electron-vite build &&
+          npx electron-builder --win --publish always
+          -c.publish.owner=${{ github.repository_owner }}
+          -c.publish.repo=${{ github.event.repository.name }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Opcionais: embutem o servidor no instalador (a chave anon é pública por natureza).
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_DOMINIO_LOGIN: ${{ vars.VITE_DOMINIO_LOGIN }}
+          # Opcionais: certificado de assinatura de código.
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
