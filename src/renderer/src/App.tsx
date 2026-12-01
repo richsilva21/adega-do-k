@@ -2,6 +2,8 @@ import { Component, useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { carregarConfig, iniciarCliente } from './lib/supabase'
 import { ProvedorAuth, useAuth } from './lib/auth'
+import { ProvedorConexao } from './lib/conexao'
+import { ProvedorSincronizacao } from './components/Sincronizador'
 import { ProvedorAvisos } from './components/ui'
 import { Layout } from './components/Layout'
 import { ConfigurarServidor } from './pages/ConfigurarServidor'
@@ -46,9 +48,9 @@ function Protegida({ papeis, children }: { papeis: Papel[]; children: ReactNode 
 }
 
 function Rotas() {
-  const { carregando, sessao, perfil } = useAuth()
+  const { carregando, usuarioId, perfil } = useAuth()
   if (carregando) return <div className="centro muted">Conectando…</div>
-  if (!sessao || !perfil) return <Login />
+  if (!usuarioId || !perfil) return <Login />
   return (
     <HashRouter>
       <Routes>
@@ -125,9 +127,13 @@ export function App() {
         {estado === 'carregando' && <div className="centro muted">Iniciando…</div>}
         {(estado === 'sem-config' || reconfigurar) && <ConfigurarServidor aoSalvar={() => location.reload()} />}
         {estado === 'pronto' && !reconfigurar && (
-          <ProvedorAuth>
-            <Rotas />
-          </ProvedorAuth>
+          <ProvedorConexao>
+            <ProvedorAuth>
+              <ProvedorSincronizacao>
+                <Rotas />
+              </ProvedorSincronizacao>
+            </ProvedorAuth>
+          </ProvedorConexao>
         )}
       </ProvedorAvisos>
     </LimiteErro>

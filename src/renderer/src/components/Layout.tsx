@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
 import { NOME_PAPEL, type Papel } from '@/lib/tipos'
+import { useConexao } from '@/lib/conexao'
+import { FaixaConexao } from './Sincronizador'
+import { Modal } from './ui'
 import type { EstadoAtualizacao } from '../../../shared/tipos-ipc'
 
 interface Item {
@@ -28,14 +31,11 @@ const ITENS: Item[] = [
 export function Layout() {
   const { perfil, pode, sair } = useAuth()
   const navegar = useNavigate()
-  const [online, setOnline] = useState(navigator.onLine)
+  const { online } = useConexao()
+  const [confirmarSaida, setConfirmarSaida] = useState(false)
   const [atualizacao, setAtualizacao] = useState<EstadoAtualizacao | null>(null)
 
   useEffect(() => {
-    const on = () => setOnline(true)
-    const off = () => setOnline(false)
-    window.addEventListener('online', on)
-    window.addEventListener('offline', off)
     const tecla = (e: KeyboardEvent) => {
       const item = ITENS.find((i) => i.tecla === e.key)
       if (item && (!item.papeis || pode(...item.papeis))) {
@@ -46,8 +46,6 @@ export function Layout() {
     window.addEventListener('keydown', tecla)
     const parar = window.adega.atualizacao.aoMudar(setAtualizacao)
     return () => {
-      window.removeEventListener('online', on)
-      window.removeEventListener('offline', off)
       window.removeEventListener('keydown', tecla)
       parar()
     }
@@ -70,17 +68,13 @@ export function Layout() {
           </NavLink>
         ))}
         <div className="rodape-menu">
-          <button className="btn btn-peq" onClick={() => void sair()}>
+          <button className="btn btn-peq" onClick={() => (online ? void sair() : setConfirmarSaida(true))}>
             Sair
           </button>
         </div>
       </nav>
       <main className="conteudo">
-        {!online && (
-          <div className="faixa faixa-alerta">
-            Sem internet. As operações precisam de conexão com o servidor — nada foi perdido, tente quando a conexão voltar.
-          </div>
-        )}
+        <FaixaConexao />
         {atualizacao?.tipo === 'pronta' && (
           <div className="faixa faixa-info linha">
             Nova versão {atualizacao.versao} pronta. Ela será instalada ao fechar o programa.
@@ -91,6 +85,25 @@ export function Layout() {
         )}
         <Outlet />
       </main>
+      {confirmarSaida && (
+        <Modal
+          titulo="Sair sem internet?"
+          aoFechar={() => setConfirmarSaida(false)}
+          rodape={
+            <>
+              <button className="btn btn-primario" onClick={() => setConfirmarSaida(false)}>
+                Continuar logado
+              </button>
+              <button className="btn btn-perigo" onClick={() => void sair()}>
+                Sair mesmo assim
+              </button>
+            </>
+          }
+        >
+          Sem internet não é possível entrar de novo: ninguém conseguirá usar o programa neste computador até a
+          conexão voltar. As operações já feitas continuam salvas.
+        </Modal>
+      )}
     </div>
   )
 }

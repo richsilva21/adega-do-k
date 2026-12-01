@@ -177,6 +177,18 @@ describe('suprimento e sangria offline', () => {
     expect(r3.divergencias).toHaveProperty('sangria_acima_do_esperado')
   })
 
+  it('suprimento online com chave não duplica quando reenviado offline', async () => {
+    const chave = randomUUID()
+    const id1 = Number(await b.rpc(operador, 'movimentar_caixa', ['suprimento', 500, 'Troco', chave]))
+    const id2 = Number(await b.rpc(operador, 'movimentar_caixa', ['suprimento', 500, 'Troco', chave]))
+    expect(id2).toBe(id1)
+    const r = await b.rpc<Resultado>(operador, 'registrar_movimento_caixa_offline', [
+      chave, caixa, 'suprimento', 500, 'Troco', new Date().toISOString(), null
+    ])
+    expect(r).toMatchObject({ movimento_id: id1, repetida: true })
+    expect((await b.admin('select * from caixa_movimentos where chave_idempotencia = $1', [chave])).length).toBe(1)
+  })
+
   it('operação de caixa já fechado é aceita e sinalizada', async () => {
     await b.rpc(gerente, 'fechar_caixa', [caixa, JSON.stringify({ dinheiro: 0 }), null])
     const r = await b.rpc<Resultado>(operador, 'registrar_venda_offline', venda(randomUUID()))

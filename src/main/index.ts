@@ -1,13 +1,28 @@
-import { app, BrowserWindow, ipcMain, safeStorage, shell, Menu } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell, Menu } from 'electron'
 import { join } from 'node:path'
 import { promises as fs } from 'node:fs'
 import { autoUpdater } from 'electron-updater'
-import type { ConfigServidor, EstadoAtualizacao } from '../shared/tipos-ipc'
+import type { ConfigServidor, EstadoAtualizacao, OperacaoOffline } from '../shared/tipos-ipc'
+import { ArquivoCriptografado } from './armazenamento-local'
 
 const ARQ_SESSAO = () => join(app.getPath('userData'), 'sessao.bin')
 const ARQ_CONFIG = () => join(app.getPath('userData'), 'config.json')
 
 let janela: BrowserWindow | null = null
+let fila: ArquivoCriptografado<OperacaoOffline[]>
+let cache: ArquivoCriptografado<Record<string, unknown>>
+let permitirFechar = false
+
+const LIMITE_CACHE = 20 * 1024 * 1024 // 20 MB por chave
+
+function validarOperacao(op: OperacaoOffline): OperacaoOffline {
+  if (!op || typeof op !== 'object') throw new Error('Operação inválida.')
+  if (!/^[0-9a-f-]{36}$/i.test(String(op.id))) throw new Error('Identificador da operação inválido.')
+  if (op.tipo !== 'venda' && op.tipo !== 'movimento_caixa') throw new Error('Tipo de operação inválido.')
+  if (!op.operadorId || !op.dados || typeof op.dados !== 'object') throw new Error('Operação incompleta.')
+  if (JSON.stringify(op).length > 1_000_000) throw new Error('Operação grande demais.')
+  return op
+}
 /** Sessão em memória; só vai para o disco se a criptografia do SO estiver disponível. */
 let sessaoMemoria: Record<string, string> | null = null
 
@@ -100,6 +115,36 @@ function criarJanela() {
   })
 
   janela.once('ready-to-show', () => janela?.show())
+
+  // Aviso ao fechar com operações offline ainda não enviadas (elas continuam salvas).
+  janela.on('close', (e) => {
+    if (permitirFechar || !fila) return
+    e.preventDefault()
+    void fila
+      .ler()
+      .then((ops) => {
+        if (ops.length > 0 && janela) {
+          const r = dialog.showMessageBoxSync(janela, {
+            type: 'warning',
+            buttons: ['Fechar mesmo assim', 'Voltar'],
+            defaultId: 1,
+            cancelId: 1,
+            title: 'Operações não enviadas',
+            message: `Há ${ops.length} operação(ões) feita(s) sem internet que ainda não foram enviadas ao servidor.`,
+            detail:
+              'Elas continuam salvas neste computador e serão enviadas automaticamente quando o programa ' +
+              'for aberto com internet. Não desinstale o programa nem formate o computador antes disso.'
+          })
+          if (r !== 0) return
+        }
+        permitirFechar = true
+        janela?.close()
+      })
+      .catch(() => {
+        permitirFechar = true
+        janela?.close()
+      })
+  })
 
   // Nenhuma navegação para fora do app; links externos abrem no navegador.
   janela.webContents.setWindowOpenHandler(({ url }) => {
@@ -199,17 +244,54 @@ function registrarIpc() {
     await gravarAtomico(ARQ_CONFIG(), JSON.stringify(valida, null, 2))
   })
 
+  handle('fila:disponivel', () => ArquivoCriptografado.disponivel())
+  handle('fila:listar', async () => [...(await fila.ler())])
+  handle('fila:adicionar', (op: OperacaoOffline) => {
+    const valida = validarOperacao(op)
+    return fila.alterar((ops) => {
+      if (!ops.some((o) => o.id === valida.id)) ops.push(valida)
+    })
+  })
+  handle('fila:atualizar', (id: string, mudancas: Partial<OperacaoOffline>) =>
+    fila.alterar((ops) => {
+      const op = ops.find((o) => o.id === id)
+      if (!op) return
+      if (mudancas.status === 'pendente' || mudancas.status === 'erro') op.status = mudancas.status
+      if ('erro' in mudancas) op.erro = typeof mudancas.erro === 'string' ? mudancas.erro.slice(0, 1000) : undefined
+      if (typeof mudancas.tentativas === 'number') op.tentativas = mudancas.tentativas
+    })
+  )
+  handle('fila:remover', (id: string) =>
+    fila.alterar((ops) => {
+      const i = ops.findIndex((o) => o.id === id)
+      if (i >= 0) ops.splice(i, 1)
+    })
+  )
+
+  handle('cache:obter', async (chave: string) => (await cache.ler())[String(chave)] ?? null)
+  handle('cache:gravar', (chave: string, valor: unknown) => {
+    if (JSON.stringify(valor ?? null).length > LIMITE_CACHE) throw new Error('Dados grandes demais para o cache.')
+    return cache.alterar((c) => {
+      c[String(chave)] = valor
+    })
+  })
+
   handle('imprimir', (html: string) => {
     if (typeof html !== 'string' || html.length > 500_000) throw new Error('Comprovante inválido.')
     return imprimir(html)
   })
 
   handle('atualizacao:verificar', () => verificarAtualizacao())
-  handle('atualizacao:instalar', () => autoUpdater.quitAndInstall())
+  handle('atualizacao:instalar', () => {
+    permitirFechar = true // a fila fica salva em userData e sobrevive à atualização
+    autoUpdater.quitAndInstall()
+  })
 }
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
+  fila = new ArquivoCriptografado<OperacaoOffline[]>(join(app.getPath('userData'), 'fila-offline.bin'), () => [])
+  cache = new ArquivoCriptografado<Record<string, unknown>>(join(app.getPath('userData'), 'cache-offline.bin'), () => ({}))
   registrarIpc()
   configurarAtualizacao()
   criarJanela()

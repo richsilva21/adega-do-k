@@ -6,14 +6,15 @@ import { baixarArquivo, centavosCsv, gerarCsv } from '@/lib/csv'
 import { NOME_FORMA, type Forma } from '@/lib/tipos'
 import { Campo, Carregando, Falha, Vazio, useDados } from '@/components/ui'
 
-type Aba = 'vendas' | 'produtos' | 'formas' | 'estoque' | 'caixa' | 'fechamentos'
+type Aba = 'vendas' | 'produtos' | 'formas' | 'estoque' | 'caixa' | 'fechamentos' | 'offline'
 const ABAS: { id: Aba; rotulo: string }[] = [
   { id: 'vendas', rotulo: 'Vendas por dia' },
   { id: 'produtos', rotulo: 'Mais vendidos' },
   { id: 'formas', rotulo: 'Formas de pagamento' },
   { id: 'estoque', rotulo: 'Estoque baixo' },
   { id: 'caixa', rotulo: 'Movimentações de caixa' },
-  { id: 'fechamentos', rotulo: 'Aberturas e fechamentos' }
+  { id: 'fechamentos', rotulo: 'Aberturas e fechamentos' },
+  { id: 'offline', rotulo: 'Feitas sem internet' }
 ]
 
 type Linha = Record<string, any>
@@ -21,7 +22,7 @@ type Linha = Record<string, any>
 interface Coluna {
   titulo: string
   campo: string
-  tipo?: 'dinheiro' | 'data' | 'dataHora' | 'forma' | 'num'
+  tipo?: 'dinheiro' | 'data' | 'dataHora' | 'forma' | 'num' | 'divergencias'
   total?: boolean
 }
 
@@ -76,19 +77,52 @@ const COLUNAS: Record<Aba, Coluna[]> = {
     { titulo: 'Esperado', campo: 'esperado_centavos', tipo: 'dinheiro', total: true },
     { titulo: 'Contado', campo: 'contado_centavos', tipo: 'dinheiro', total: true },
     { titulo: 'Diferença', campo: 'diferenca_centavos', tipo: 'dinheiro', total: true }
+  ],
+  offline: [
+    { titulo: 'Tipo', campo: 'tipo' },
+    { titulo: 'Nº', campo: 'registro_id' },
+    { titulo: 'Realizada em', campo: 'realizada_em', tipo: 'dataHora' },
+    { titulo: 'Enviada em', campo: 'sincronizada_em', tipo: 'dataHora' },
+    { titulo: 'Usuário', campo: 'usuario' },
+    { titulo: 'Valor', campo: 'valor_centavos', tipo: 'dinheiro', total: true },
+    { titulo: 'Conferir', campo: 'divergencias', tipo: 'divergencias' }
   ]
+}
+
+/** Texto legível das divergências de uma operação offline. */
+function descreverDivergencias(d: Record<string, any> | null): string {
+  if (!d || !Object.keys(d).length) return 'OK'
+  const partes: string[] = []
+  if (d.estoque_negativo) {
+    partes.push('Estoque negativo: ' + d.estoque_negativo.map((x: any) => `${x.nome} (${x.saldo})`).join(', '))
+  }
+  if (d.precos_diferentes) {
+    partes.push(
+      'Preço diferente: ' +
+        d.precos_diferentes.map((x: any) => `${x.nome} ${formatarReais(x.cobrado)} × cadastro ${formatarReais(x.cadastro)}`).join(', ')
+    )
+  }
+  if (d.desconto_acima_limite) partes.push('Desconto acima do limite do operador')
+  if (d.caixa_ja_fechado) partes.push('Caixa já estava fechado no envio')
+  if (d.sangria_acima_do_esperado !== undefined) partes.push('Sangria acima do dinheiro esperado')
+  if (d.horario_informado !== undefined) partes.push('Horário do computador inválido; usado o horário do envio')
+  if (d.cliente_nao_encontrado !== undefined) partes.push('Cliente não encontrado')
+  return partes.join(' · ') || JSON.stringify(d)
 }
 
 const TIPO_CAIXA: Record<string, string> = {
   abertura: 'Abertura',
   suprimento: 'Suprimento',
   sangria: 'Sangria',
-  devolucao: 'Devolução'
+  devolucao: 'Devolução',
+  venda: 'Venda'
 }
 
 function exibir(c: Coluna, v: any): string {
   if (v === null || v === undefined) return '—'
   switch (c.tipo) {
+    case 'divergencias':
+      return descreverDivergencias(v)
     case 'dinheiro':
       return formatarReais(v)
     case 'data':
@@ -98,7 +132,7 @@ function exibir(c: Coluna, v: any): string {
     case 'forma':
       return NOME_FORMA[v as Forma] ?? v
     default:
-      return c.campo === 'tipo' ? TIPO_CAIXA[v] ?? v : String(v)
+      return c.campo === 'tipo' ? (TIPO_CAIXA[v] ?? v) : String(v)
   }
 }
 
@@ -123,6 +157,8 @@ async function consultar(aba: Aba, de: string, ate: string): Promise<Linha[]> {
       return q(sb().rpc('rel_movimentos_caixa', datas))
     case 'fechamentos':
       return q(sb().rpc('rel_fechamentos', datas))
+    case 'offline':
+      return q(sb().rpc('rel_operacoes_offline', datas))
   }
 }
 
@@ -213,7 +249,10 @@ export function Relatorios() {
                     <td
                       key={c.campo}
                       className={`${c.tipo === 'dinheiro' || c.tipo === 'num' ? 'num' : ''} ${
-                        c.campo === 'diferenca_centavos' && Number(l[c.campo]) < 0 ? 'neg' : ''
+                        (c.campo === 'diferenca_centavos' && Number(l[c.campo]) < 0) ||
+                        (c.tipo === 'divergencias' && l.com_divergencia)
+                          ? 'neg'
+                          : ''
                       }`}
                     >
                       {exibir(c, l[c.campo])}

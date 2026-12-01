@@ -65,9 +65,23 @@ O saldo nunca é editado diretamente. Tudo fica no **Histórico** do produto.
 
 ## Sem internet
 
-O sistema precisa de conexão para registrar vendas. Uma faixa laranja avisa quando a conexão cai. Nenhuma
-operação fica “meio gravada”: ou foi registrada no servidor, ou não foi. Se uma venda falhar no momento de
-concluir, tente de novo na mesma tela — ela não será duplicada.
+Se a internet cair, **continue vendendo normalmente**. Uma faixa laranja no topo avisa e mostra quantas
+operações aguardam envio.
+
+- **Funciona sem internet:** vender (todas as formas de pagamento, troco, desconto, comprovante), suprimento,
+  sangria e consulta de produtos/preços.
+- **Precisa de internet:** entrar no programa, abrir e fechar o caixa, cancelar, devolver, cadastros e relatórios.
+- As vendas feitas sem internet ficam **salvas e criptografadas no computador** e são enviadas sozinhas quando a
+  conexão volta. O comprovante sai com um código provisório (`OFFLINE XXXX`); o número definitivo aparece depois
+  em **Pedidos**.
+- **Não clique em Sair** enquanto estiver sem internet: não será possível entrar de novo até a conexão voltar.
+  Fechar o programa pode: ao abrir de novo, você continua logado e as pendências continuam lá.
+- **Não desinstale o programa nem formate o computador** com operações pendentes.
+- O caixa só pode ser fechado depois que tudo foi enviado.
+- Se o servidor recusar alguma operação, a faixa avisa. Um gerente abre **Ver pendências** e escolhe *Tentar de
+  novo* ou *Descartar* (o descarte fica registrado na auditoria).
+- O gerente confere as vendas feitas sem internet em **Relatórios → Feitas sem internet** (estoque que ficou
+  negativo, preço diferente do cadastro etc.).
 
 ## Esqueci a senha
 

@@ -13,6 +13,17 @@ const api: AdegaApi = {
     obter: () => ipcRenderer.invoke('config:obter'),
     gravar: (cfg) => ipcRenderer.invoke('config:gravar', cfg)
   },
+  fila: {
+    disponivel: () => ipcRenderer.invoke('fila:disponivel'),
+    listar: () => ipcRenderer.invoke('fila:listar'),
+    adicionar: (op) => ipcRenderer.invoke('fila:adicionar', op),
+    atualizar: (id, mudancas) => ipcRenderer.invoke('fila:atualizar', id, mudancas),
+    remover: (id) => ipcRenderer.invoke('fila:remover', id)
+  },
+  cache: {
+    obter: (chave) => ipcRenderer.invoke('cache:obter', chave),
+    gravar: (chave, valor) => ipcRenderer.invoke('cache:gravar', chave, valor)
+  },
   imprimir: (html) => ipcRenderer.invoke('imprimir', html),
   atualizacao: {
     verificar: () => ipcRenderer.invoke('atualizacao:verificar'),

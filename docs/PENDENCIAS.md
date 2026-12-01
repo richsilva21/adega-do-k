@@ -6,7 +6,9 @@ Itens **não concluídos** nesta versão — nada abaixo é simulado no app.
 
 | Item | Situação | Impacto |
 |---|---|---|
-| **Venda offline** (fila local com envio posterior) | Não implementado | Sem internet não é possível vender. Requer fila persistente criptografada, reserva de estoque e conciliação de conflitos |
+| **Login sem internet** | Não implementado | Sem internet só continua trabalhando quem já estava logado naquele computador. Trocar de usuário offline exigiria guardar um verificador de senha local |
+| Abrir/fechar caixa, cancelar, devolver e cadastrar **sem internet** | Não implementado (intencional) | Essas operações dependem do estado do servidor; ficam disponíveis quando a conexão volta |
+| Operações offline em **mais de um computador** ao mesmo tempo | Funciona, com ressalva | Cada computador só vê as próprias operações pendentes até o envio; o estoque pode divergir e é sinalizado |
 | Emissão de **NFC-e/NF-e** | Fora do escopo | Exige certificado digital e integração com SEFAZ/provedor fiscal |
 | **Integração com maquininha/TEF e Pix dinâmico** | Não implementado | Pagamentos são registrados manualmente após confirmação |
 | Impressão **térmica direta (ESC/POS)** e gaveta automática | Não implementado | A impressão usa o diálogo do Windows; funciona com impressoras térmicas instaladas como impressora comum (layout 80 mm) |
@@ -41,3 +43,6 @@ Itens **não concluídos** nesta versão — nada abaixo é simulado no app.
 8. Relatórios: conferir os números do dia e exportar CSV.
 9. Admin: desativar o operador e confirmar que ele perde o acesso; ver a auditoria.
 10. Rodar o workflow de backup e restaurar num projeto de teste.
+11. Sem internet (desligue o Wi-Fi/cabo com o caixa aberto): vender, fazer um suprimento, imprimir o comprovante,
+    fechar e reabrir o programa (deve continuar logado e com as pendências). Religar a internet e conferir que as
+    operações foram enviadas, aparecem em Pedidos/Caixa e em *Relatórios → Feitas sem internet*.

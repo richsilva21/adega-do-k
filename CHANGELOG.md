@@ -5,6 +5,26 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+## [0.2.0] - 2026-12-01
+
+### Adicionado
+- **Funcionamento sem internet**: vendas, suprimentos e sangrias são gravados numa fila local criptografada
+  (DPAPI, gravação atômica com fsync) e enviados automaticamente quando a conexão volta, sem duplicar.
+- Cópia local de produtos, clientes, caixa aberto, configurações e perfil para consulta offline.
+- Sessão continua válida sem internet para quem já estava logado no computador.
+- Faixa de status de conexão, tela de pendências (tentar de novo / descartar com auditoria) e aviso ao fechar o
+  programa com operações não enviadas.
+- Comprovante de venda offline com código provisório.
+- Banco: `registrar_venda_offline`, `registrar_movimento_caixa_offline`, `registrar_descarte_offline` e relatório
+  *Feitas sem internet* com as divergências (estoque negativo, preço diferente, desconto acima do limite, caixa já
+  fechado, horário inválido).
+
+### Alterado
+- Estoque pode ficar negativo **somente** por venda feita sem internet (sinalizado para conferência).
+- Entradas de estoque são aceitas mesmo com saldo negativo.
+- Suprimento/sangria online aceitam chave de idempotência.
+- Fechar o caixa exige que as operações offline daquele caixa tenham sido enviadas.
+
 ## [0.1.0] - 2026-12-01
 
 ### Adicionado

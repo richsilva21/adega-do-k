@@ -80,7 +80,35 @@ por movimentos; funções sensíveis checam o papel com `exigir_papel()`.
   de sincronização: todos os computadores leem e gravam no mesmo banco.
 - Telas de venda e caixa assinam o **Realtime** (mudanças em produtos, caixas e vendas) e se atualizam sozinhas
   quando outro computador altera algo. Isso é só aviso: a verdade é sempre relida do banco.
-- **Sem internet não há venda** nesta versão (o app avisa claramente). Ver [PENDENCIAS.md](PENDENCIAS.md).
+
+### Modo sem internet (v0.2)
+
+```
+ PDV ──(online)──▶ salvar_pedido + finalizar_venda (chave UUID)
+  │
+  └─(sem internet ou falha de rede)──▶ fila local criptografada ──(internet voltou)──▶ registrar_venda_offline (mesma chave)
+```
+
+- **Conexão**: o app consulta `/auth/v1/health` (30 s online, 10 s offline) e também detecta falhas de rede nas
+  próprias operações; `navigator.onLine` não é usado como verdade.
+- **Cópia local** (`cache-offline.bin`): produtos ativos, clientes, caixa aberto, último resumo do caixa,
+  configurações da loja e o perfil do usuário — atualizada a cada carga online.
+- **Fila** (`fila-offline.bin`): vendas, suprimentos e sangrias feitos sem internet. Ambos os arquivos ficam em
+  `%APPDATA%\Adega Caixa`, **criptografados com DPAPI** e gravados de forma atômica com `fsync` (resistem a
+  queda de energia). Arquivo ilegível nunca é sobrescrito: uma cópia é preservada.
+- **Sessão offline**: quem já estava logado continua trabalhando com a sessão guardada, mesmo após o token de
+  acesso vencer; ao reconectar, a sessão é renovada e confirmada antes de qualquer envio.
+- **Envio**: em ordem de criação, uma operação por vez, só sai da fila após confirmação do servidor. Erro de rede
+  interrompe e tenta depois; recusa do servidor marca a operação como “erro” para um gerente tentar de novo ou
+  descartar (o descarte vai para a auditoria). Operações de outro usuário só são enviadas por gerente/admin.
+- **Sem duplicidade**: a chave da operação é a mesma da tentativa online. Se a venda chegou a ser gravada e só a
+  resposta se perdeu, o envio offline devolve a venda existente.
+- **Conflitos**: a venda offline já aconteceu, então o servidor a **aceita** e registra divergências
+  (`vendas.divergencias`): estoque negativo, preço diferente do cadastro, desconto acima do limite, caixa já
+  fechado, horário do computador impossível. Relatório: *Relatórios → Feitas sem internet*.
+- Sem internet funcionam: venda, suprimento, sangria e consulta de produtos. Precisam de internet: login, abrir e
+  fechar caixa (o fechamento exige a fila do caixa vazia naquele computador), cancelamento, devolução, cadastros,
+  relatórios e usuários.
 
 ## Backup
 

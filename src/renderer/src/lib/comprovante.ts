@@ -29,6 +29,8 @@ export interface DadosComprovante {
   pagamentos: Pagamento[]
   operador?: string
   cliente?: string | null
+  /** Substitui "Nº <id>" (ex.: venda offline ainda sem número definitivo). */
+  identificacao?: string
 }
 
 export function htmlComprovanteVenda(d: DadosComprovante): string {
@@ -46,7 +48,7 @@ export function htmlComprovanteVenda(d: DadosComprovante): string {
     .join('')
   return pagina(`
     <h1>${escapar(d.estabelecimento)}</h1>
-    <div class="c">COMPROVANTE DE VENDA Nº ${v.id}</div>
+    <div class="c">COMPROVANTE DE VENDA ${d.identificacao ? escapar(d.identificacao) : `Nº ${v.id}`}</div>
     <div class="c p">${escapar(formatarDataHora(v.finalizada_em ?? v.criado_em))}</div>
     ${v.status === 'cancelada' ? '<div class="c t">*** VENDA CANCELADA ***</div>' : ''}
     ${v.status === 'aberta' ? '<div class="c t">*** PEDIDO EM ABERTO — NÃO PAGO ***</div>' : ''}

@@ -2,9 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@/lib/auth'
 import { mensagemErro } from '@/lib/erros'
 import { Campo } from '@/components/ui'
+import { useConexao } from '@/lib/conexao'
 
 export function Login() {
   const { entrar } = useAuth()
+  const { online } = useConexao()
   const [login, setLogin] = useState(() => localStorage.getItem('ultimo-login') ?? '')
   const [senha, setSenha] = useState('')
   const [erro, setErro] = useState('')
@@ -49,6 +51,12 @@ export function Login() {
             autoComplete="current-password"
           />
         </Campo>
+        {!online && (
+          <div className="faixa faixa-alerta">
+            Sem internet. Para entrar é preciso conexão; depois de logado, o programa continua vendendo mesmo se a
+            internet cair.
+          </div>
+        )}
         {erro && <div className="falha">{erro}</div>}
         <button className="btn btn-primario btn-grande" disabled={ocupado || !login || !senha}>
           {ocupado ? 'Entrando…' : 'Entrar'}

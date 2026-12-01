@@ -64,6 +64,57 @@ revoke execute on function public._aplicar_movimento_estoque(bigint, text, integ
   from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
+-- Suprimento/sangria online passa a aceitar a chave de idempotência: se a rede
+-- cair depois de gravar e o app registrar a mesma operação offline, não duplica.
+-- ---------------------------------------------------------------------------
+drop function public.movimentar_caixa(text, bigint, text);
+
+create function public.movimentar_caixa(p_tipo text, p_valor_centavos bigint, p_motivo text, p_chave uuid default null)
+returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_usuario  uuid := public.exigir_papel('admin', 'gerente', 'operador');
+  v_caixa    bigint;
+  v_dinheiro bigint;
+  v_id       bigint;
+begin
+  if p_chave is not null then
+    select id into v_id from public.caixa_movimentos where chave_idempotencia = p_chave;
+    if v_id is not null then
+      return v_id;
+    end if;
+  end if;
+  if p_tipo not in ('suprimento', 'sangria') then
+    raise exception 'Tipo inválido.' using errcode = '22023';
+  end if;
+  if p_valor_centavos is null or p_valor_centavos <= 0 then
+    raise exception 'Valor deve ser maior que zero.' using errcode = '22023';
+  end if;
+  if length(trim(coalesce(p_motivo, ''))) < 3 then
+    raise exception 'Informe o motivo.' using errcode = '22023';
+  end if;
+  select id into v_caixa from public.caixas where status = 'aberto' for update;
+  if v_caixa is null then
+    raise exception 'Nenhum caixa aberto.' using errcode = 'P0001';
+  end if;
+  if p_tipo = 'sangria' then
+    select esperado_centavos into v_dinheiro from public._esperado_caixa(v_caixa) where forma = 'dinheiro';
+    if p_valor_centavos > v_dinheiro then
+      raise exception 'Sangria maior que o dinheiro esperado em caixa.' using errcode = 'P0001';
+    end if;
+  end if;
+  insert into public.caixa_movimentos (caixa_id, tipo, valor_centavos, motivo, usuario_id, chave_idempotencia)
+  values (v_caixa, p_tipo, p_valor_centavos, trim(p_motivo), v_usuario, p_chave)
+  returning id into v_id;
+  perform public.registrar_auditoria('caixa_' || p_tipo, 'caixas', v_caixa::text,
+    jsonb_build_object('valor_centavos', p_valor_centavos, 'motivo', p_motivo));
+  return v_id;
+end $$;
+
+revoke execute on function public.movimentar_caixa(text, bigint, text, uuid) from public, anon;
+grant execute on function public.movimentar_caixa(text, bigint, text, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- Quem é o operador da operação offline
 -- ---------------------------------------------------------------------------
 -- O operador que fez a operação pode enviá-la; gerente/admin podem enviar a de
