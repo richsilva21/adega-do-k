@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { loginParaEmail, q, sb } from './supabase'
-import { useConexao } from './conexao'
+import { comLimiteDeTempo, useConexao } from './conexao'
 import { CACHE, ehErroDeRede, gravarCache, lerCache } from './offline'
 import type { Papel, Perfil } from './tipos'
 
@@ -69,7 +69,7 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
   const aplicarSessao = useCallback(
     async (s: Session) => {
       try {
-        const p = await carregarPerfil(s.user.id)
+        const p = await comLimiteDeTempo(carregarPerfil(s.user.id), 8000)
         if (!p || !p.ativo) {
           await sb().auth.signOut({ scope: 'local' })
           limpar()
@@ -91,7 +91,9 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
     if (verificando.current) return
     verificando.current = true
     try {
-      const { data, error } = await sb().auth.getSession()
+      // Sem internet e com o token vencido, o Supabase fica tentando renová-lo por até
+      // ~30 s; não deixamos o balcão esperando: após 5 s usamos a sessão guardada.
+      const { data, error } = await comLimiteDeTempo(sb().auth.getSession(), 5000)
       if (data.session) {
         await aplicarSessao(data.session)
       } else if (error && ehErroDeRede(error)) {
@@ -108,16 +110,31 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
   }, [aplicarSessao, limpar, usarDadosLocais])
 
   useEffect(() => {
-    void verificarSessao().finally(() => setCarregando(false))
+    let vivo = true
+    void (async () => {
+      // Abre na hora com o usuário guardado neste computador (o balcão não espera a rede);
+      // a confirmação com o servidor segue em segundo plano e desloga se a conta tiver sido desativada.
+      if (await usarDadosLocais(await usuarioDaSessaoGuardada())) {
+        if (vivo) setCarregando(false)
+      }
+      await verificarSessao()
+      if (vivo) setCarregando(false)
+    })()
     const { data: sub } = sb().auth.onAuthStateChange((evento) => {
       if (evento === 'SIGNED_OUT') limpar()
     })
-    return () => sub.subscription.unsubscribe()
-  }, [verificarSessao, limpar])
+    return () => {
+      vivo = false
+      sub.subscription.unsubscribe()
+    }
+  }, [verificarSessao, limpar, usarDadosLocais])
 
-  // A internet voltou e estávamos usando a sessão local: confirma com o servidor.
+  // Com internet e sessão ainda não confirmada: confirma agora e insiste a cada 15 s.
   useEffect(() => {
-    if (online && usuarioId && !sessaoConfirmada && !carregando) void verificarSessao()
+    if (!online || !usuarioId || sessaoConfirmada || carregando) return
+    void verificarSessao()
+    const t = setInterval(() => void verificarSessao(), 15_000)
+    return () => clearInterval(t)
   }, [online, usuarioId, sessaoConfirmada, carregando, verificarSessao])
 
   const entrar = useCallback(async (login: string, senha: string) => {

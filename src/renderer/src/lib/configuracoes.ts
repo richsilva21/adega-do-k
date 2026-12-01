@@ -1,5 +1,6 @@
 import { q, sb } from './supabase'
 import { CACHE, ehErroDeRede, gravarCache, lerCache } from './offline'
+import { estaOnline } from './conexao'
 
 export interface ConfigLoja {
   nome_estabelecimento: string
@@ -18,6 +19,7 @@ let cache: ConfigLoja | null = null
 /** Configurações da loja; sem internet usa a última cópia guardada no computador. */
 export async function configLoja(forcar = false): Promise<ConfigLoja> {
   if (cache && !forcar) return cache
+  if (!estaOnline()) return (await lerCache<ConfigLoja>(CACHE.configLoja)) ?? PADRAO
   try {
     const linhas = await q<{ chave: string; valor: unknown }[]>(sb().from('configuracoes').select('chave, valor'))
     const c: ConfigLoja = { ...PADRAO }

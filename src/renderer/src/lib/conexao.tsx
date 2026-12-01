@@ -15,6 +15,32 @@ interface EstadoConexao {
 
 const Ctx = createContext<EstadoConexao | null>(null)
 
+// Estado atual também acessível fora de componentes (ex.: configLoja), sem closures antigas.
+let onlineAtual = true
+export function estaOnline(): boolean {
+  return onlineAtual
+}
+
+/**
+ * Limita o tempo de uma operação de rede. Estourado o prazo, a operação é tratada como
+ * falha de rede — seguro porque todas as gravações usam chave de idempotência.
+ */
+export function comLimiteDeTempo<T>(p: PromiseLike<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('Tempo esgotado (timeout) aguardando o servidor.')), ms)
+    Promise.resolve(p).then(
+      (v) => {
+        clearTimeout(t)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(t)
+        reject(e)
+      }
+    )
+  })
+}
+
 async function servidorResponde(): Promise<boolean> {
   const cfg = configAtual()
   const ctrl = new AbortController()
@@ -34,7 +60,11 @@ async function servidorResponde(): Promise<boolean> {
 }
 
 export function ProvedorConexao({ children }: { children: ReactNode }) {
-  const [online, setOnline] = useState(true)
+  const [online, setOnlineEstado] = useState(true)
+  const setOnline = useCallback((v: boolean) => {
+    onlineAtual = v
+    setOnlineEstado(v)
+  }, [])
   const emAndamento = useRef<Promise<boolean> | null>(null)
 
   const verificar = useCallback(() => {
@@ -49,11 +79,11 @@ export function ProvedorConexao({ children }: { children: ReactNode }) {
         })
     }
     return emAndamento.current
-  }, [])
+  }, [setOnline])
 
   const marcarOffline = useCallback(() => {
     setOnline(false)
-  }, [])
+  }, [setOnline])
 
   useEffect(() => {
     void verificar()

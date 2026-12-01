@@ -4,7 +4,7 @@ import { buscarTodos, q, rpc, sb } from '@/lib/supabase'
 import { formatarReais, percentualDe } from '@/lib/dinheiro'
 import { imprimirVenda } from '@/lib/vendas'
 import { useAuth } from '@/lib/auth'
-import { useConexao } from '@/lib/conexao'
+import { comLimiteDeTempo, estaOnline, useConexao } from '@/lib/conexao'
 import { configLoja } from '@/lib/configuracoes'
 import { htmlComprovanteVenda } from '@/lib/comprovante'
 import { CACHE, ehErroDeRede, enfileirarVenda, gravarCache, lerCache, type CaixaEmCache } from '@/lib/offline'
@@ -57,6 +57,10 @@ export function Vender() {
   // ----------------------------------------------------------- dados
   // Online: busca no servidor e atualiza a cópia local. Sem internet: usa a cópia local.
   const carregarProdutos = useCallback(async () => {
+    if (!estaOnline()) {
+      setProdutos((await lerCache<Produto[]>(CACHE.produtos)) ?? [])
+      return
+    }
     try {
       const lista = await buscarTodos<Produto>((de, ate) =>
         sb().from('produtos').select('*').eq('ativo', true).order('nome').range(de, ate)
@@ -71,6 +75,10 @@ export function Vender() {
   }, [marcarOffline])
 
   const carregarClientes = useCallback(async () => {
+    if (!estaOnline()) {
+      setClientes((await lerCache<Pessoa[]>(CACHE.clientes)) ?? [])
+      return
+    }
     try {
       const lista = await buscarTodos<Pessoa>((de, ate) =>
         sb().from('clientes').select('*').eq('ativo', true).order('nome').range(de, ate)
@@ -84,6 +92,10 @@ export function Vender() {
   }, [])
 
   const verificarCaixa = useCallback(async () => {
+    if (!estaOnline()) {
+      setCaixa(await lerCache<CaixaEmCache>(CACHE.caixa))
+      return
+    }
     try {
       const r = await q<{ id: number; aberto_em: string }[]>(
         sb().from('caixas').select('id, aberto_em').eq('status', 'aberto')
@@ -475,8 +487,11 @@ export function Vender() {
             } else {
               let idPedido = pedidoId
               try {
-                idPedido = await salvarPedido()
-                await rpc('finalizar_venda', { p_venda_id: idPedido, p_pagamentos: pagamentos, p_chave: chave })
+                idPedido = await comLimiteDeTempo(salvarPedido(), 15_000)
+                await comLimiteDeTempo(
+                  rpc('finalizar_venda', { p_venda_id: idPedido, p_pagamentos: pagamentos, p_chave: chave }),
+                  15_000
+                )
                 setConcluida({ id: idPedido, troco: pago - total })
                 void carregarProdutos().catch(() => {})
               } catch (e) {

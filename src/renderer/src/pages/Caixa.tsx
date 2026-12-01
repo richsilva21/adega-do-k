@@ -7,7 +7,7 @@ import { htmlFechamentoCaixa } from '@/lib/comprovante'
 import { FORMAS, NOME_FORMA, type Forma, type ResumoCaixa } from '@/lib/tipos'
 import { Campo, CampoDinheiro, Carregando, Falha, Modal, useAcao, useAvisos, useDados } from '@/components/ui'
 import { useAuth } from '@/lib/auth'
-import { useConexao } from '@/lib/conexao'
+import { comLimiteDeTempo, estaOnline, useConexao } from '@/lib/conexao'
 import { useSincronizacao } from '@/components/Sincronizador'
 import { CACHE, ehErroDeRede, enfileirarMovimentoCaixa, gravarCache, lerCache } from '@/lib/offline'
 import type { OperacaoOffline } from '../../../shared/tipos-ipc'
@@ -29,6 +29,11 @@ export function Caixa() {
   const { online, marcarOffline } = useConexao()
   const { pendentes } = useSincronizacao()
   const { dados, carregando, falha, recarregar } = useDados(async () => {
+    const daCopiaLocal = async () => {
+      const c = await lerCache<{ resumo: ResumoCaixa; em: string }>(CACHE.resumoCaixa)
+      return { resumo: c?.resumo ?? null, salvoEm: c?.em ?? '' }
+    }
+    if (!estaOnline()) return daCopiaLocal()
     try {
       const r = await rpc<ResumoCaixa | null>('resumo_caixa', { p_caixa_id: null })
       await gravarCache(CACHE.resumoCaixa, r ? { resumo: r, em: new Date().toISOString() } : null)
@@ -40,8 +45,7 @@ export function Caixa() {
     } catch (e) {
       if (!ehErroDeRede(e)) throw e
       marcarOffline()
-      const c = await lerCache<{ resumo: ResumoCaixa; em: string }>(CACHE.resumoCaixa)
-      return { resumo: c?.resumo ?? null, salvoEm: c?.em ?? '' }
+      return daCopiaLocal()
     }
   }, [online])
   const resumo = dados?.resumo ?? null
@@ -308,12 +312,15 @@ function MovimentoCaixa(props: {
               executar(async () => {
                 if (!online) return registrarOffline()
                 try {
-                  await rpc('movimentar_caixa', {
-                    p_tipo: props.tipo,
-                    p_valor_centavos: valor,
-                    p_motivo: motivo,
-                    p_chave: chave
-                  })
+                  await comLimiteDeTempo(
+                    rpc('movimentar_caixa', {
+                      p_tipo: props.tipo,
+                      p_valor_centavos: valor,
+                      p_motivo: motivo,
+                      p_chave: chave
+                    }),
+                    15_000
+                  )
                 } catch (e) {
                   if (!ehErroDeRede(e)) throw e
                   marcarOffline()
