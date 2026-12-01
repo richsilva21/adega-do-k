@@ -20,4 +20,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 - Sessão criptografada (DPAPI), atualização automática pelo GitHub Releases.
 - CI, release por tag e backup diário criptografado no GitHub Actions.
 - Script de importação de produtos do sistema anterior (SQLite).
-- Testes: 16 fluxos de banco em PostgreSQL real (PGlite) + utilitários de dinheiro/CSV.
+- Testes: 18 fluxos de banco em PostgreSQL real (PGlite) + utilitários de dinheiro/CSV.
+
+### Corrigido
+- Usuários criados no Supabase Auth antes das migrações ficavam sem perfil e `promover_primeiro_admin`
+  não os promovia (sem erro). Agora recebem perfil inativo e a promoção cria o perfil se faltar.
