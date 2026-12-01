@@ -5,6 +5,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+## [0.4.0] - 2026-12-01
+
 ### Adicionado
 - **Taxas da maquininha**: percentual e valor fixo por transação para débito, crédito e Pix (Minha conta, admin).
   A taxa fica gravada em cada pagamento, inclusive nas vendas feitas sem internet.
