@@ -5,6 +5,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+## [0.3.0] - 2026-12-01
+
 ### Alterado
 - Nova identidade visual a partir do logo da Adega do K: fundo grafite neutro, o dourado do "K" usado só na
   ação de receber, na seleção e no total da venda; logo redesenhado plano (sem brilhos); filete dourado com a
