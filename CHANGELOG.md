@@ -5,6 +5,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+## [0.4.3] - 2026-12-12
+
 ### Corrigido
 - Preço alterado (neste ou em outro computador) com o produto já no carrinho: o carrinho continuava com o
   preço antigo e o servidor cobrava o novo (falha "pagamento insuficiente" ou troco errado na tela). Agora o
