@@ -5,6 +5,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+## [0.4.2] - 2026-12-12
+
 ### Corrigido
 - O app só procurava atualização ao abrir. Num balcão que fica aberto o dia todo, versões novas não chegavam.
   Agora procura a cada 2 horas e ao voltar da suspensão.
