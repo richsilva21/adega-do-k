@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  comDisponivel,
   conferenciaLocal,
   projetarCadastro,
   projetarCaixa,
@@ -65,6 +66,28 @@ describe('projeção das operações pendentes', () => {
     expect(r.esperado.dinheiro).toBe(19000)
     expect(base).toEqual(antes) // não altera a cópia
     expect(projetarCaixa(base, [venda], igual)!.esperado.dinheiro).toBe(10000) // venda de outro caixa não entra
+  })
+
+  it('pack e dose baixam os itens; o disponível e o custo vêm deles', () => {
+    const base = [
+      { ...vinho, estoque: 2, custo_centavos: 2000, doses_por_unidade: 10, doses_abertas: 1, componentes: [] },
+      { ...vinho, id: 11, nome: 'Dose', estoque: 0, componentes: [{ componente_id: 10, quantidade: 2, em_doses: true }] },
+      { ...vinho, id: 12, nome: 'Pack', estoque: 0, componentes: [{ componente_id: 10, quantidade: 2, em_doses: false }] }
+    ] as Produto[]
+    const vende = (id: number, q: number) =>
+      op('venda', { caixaId: -1, pagamentos: [], itens: [{ produto_id: id, descricao: '', quantidade: q, preco_unitario_centavos: 1 }] })
+    const ver = (ops: OperacaoOffline[]) => {
+      const r = new Map(comDisponivel(projetarProdutos(base, ops, igual)).map((p) => [p.id, p]))
+      return [r.get(10)!.estoque, r.get(10)!.doses_abertas, r.get(11)!.estoque, r.get(12)!.estoque]
+    }
+    expect(ver([])).toEqual([2, 1, 10, 1])
+    expect(ver([vende(11, 1)])).toEqual([1, 9, 9, 0])
+    expect(ver([vende(12, 1)])).toEqual([0, 1, 0, 0])
+    expect(ver([vende(12, 1), vende(11, 1)])).toEqual([-1, 9, -1, -1])
+    const custos = comDisponivel(base)
+    expect([custos[1].custo_centavos, custos[2].custo_centavos]).toEqual([400, 4000])
+    // a cópia local guarda o estoque físico, não o calculado
+    expect(projetarProdutos(base, [vende(12, 1)], igual).find((p) => p.id === 12)!.estoque).toBe(0)
   })
 
   it('estoque e cadastros', () => {

@@ -6,7 +6,7 @@ import type { OperacaoOffline } from '../../../shared/tipos-ipc'
 import { configLoja } from './configuracoes'
 import { comLimiteDeTempo, estaOnline } from './conexao'
 import { CACHE, ehErroDeRede, gravarCache, lerCache, resolverId } from './offline'
-import { projetarCadastro, projetarCaixa, projetarProdutos, projetarVendas, type VendaLocal } from './projecao'
+import { comDisponivel, projetarCadastro, projetarCaixa, projetarProdutos, projetarVendas, type VendaLocal } from './projecao'
 import { buscarTodos, q, rpc, sb } from './supabase'
 import type { Categoria, Pagamento, Pessoa, Produto, ResumoCaixa, Venda, VendaItem } from './tipos'
 
@@ -21,7 +21,11 @@ export interface ResumoEmCache {
 
 /** Busca no servidor e guarda a cópia. */
 export async function baixarTabela<T>(tabela: 'produtos' | 'categorias' | 'clientes' | 'fornecedores'): Promise<T[]> {
-  const lista = await buscarTodos<T>((de, ate) => sb().from(tabela).select('*').order('nome').range(de, ate))
+  const colunas =
+    tabela === 'produtos'
+      ? '*, componentes:produto_componentes!produto_componentes_produto_id_fkey(componente_id, quantidade, em_doses)'
+      : '*'
+  const lista = await buscarTodos<T>((de, ate) => sb().from(tabela).select(colunas as '*').order('nome').range(de, ate))
   await gravarCache(CACHE[tabela], lista)
   return lista
 }
@@ -120,7 +124,7 @@ export async function carregarCadastro<T extends keyof Linha>(tabela: T, aoCair:
   )
   const ops = await window.adega.fila.listar()
   return tabela === 'produtos'
-    ? (projetarProdutos(dados as Produto[], ops, resolverId) as Linha[T][])
+    ? (comDisponivel(projetarProdutos(dados as Produto[], ops, resolverId)) as Linha[T][])
     : projetarCadastro(tabela, dados, ops, resolverId)
 }
 

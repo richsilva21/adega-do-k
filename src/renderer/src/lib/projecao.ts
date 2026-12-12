@@ -155,18 +155,55 @@ export function projetarCadastro<T extends { id: number; nome: string }>(
 }
 
 export function projetarProdutos(base: Produto[], ops: OperacaoOffline[], resolver: Resolver): Produto[] {
-  const delta = new Map<number, number>()
-  const somar = (id: number, q: number) => delta.set(resolver(id), (delta.get(resolver(id)) ?? 0) + q)
+  const lista = projetarCadastro('produtos', base, ops, resolver)
+  const porId = new Map(lista.map((p) => [Number(p.id), p]))
+  const delta = new Map<number, { unidades: number; doses: number }>()
+  const somarFisico = (id: number, q: number, emDoses: boolean) => {
+    const d = delta.get(id) ?? { unidades: 0, doses: 0 }
+    d[emDoses ? 'doses' : 'unidades'] += q
+    delta.set(id, d)
+  }
+  const somar = (idVendido: number, q: number) => {
+    const id = resolver(idVendido)
+    const itens = porId.get(id)?.componentes
+    if (itens?.length) itens.forEach((c) => somarFisico(Number(c.componente_id), q * c.quantidade, c.em_doses))
+    else somarFisico(id, q, false)
+  }
   for (const op of ops) {
     if (op.tipo === 'venda') op.dados.itens.forEach((i) => somar(i.produto_id, -i.quantidade))
     else if (op.tipo === 'cancelamento' && op.dados.eraFinalizada) op.dados.itens.forEach((i) => somar(i.produto_id, i.quantidade))
     else if (op.tipo === 'devolucao') op.dados.itens.forEach((i) => i.retornaEstoque && somar(i.produto_id, i.quantidade))
   }
-  const lista = projetarCadastro('produtos', base, ops, resolver)
   if (!delta.size) return lista
   return lista.map((p) => {
     const d = delta.get(Number(p.id))
-    return d ? { ...p, estoque: p.estoque + d } : p
+    if (!d) return p
+    const rende = p.doses_por_unidade
+    if (!d.doses || !rende) return { ...p, estoque: p.estoque + d.unidades }
+    const total = (p.estoque + d.unidades) * rende + (p.doses_abertas ?? 0) + d.doses
+    const estoque = Math.floor(total / rende)
+    return { ...p, estoque, doses_abertas: total - estoque * rende }
+  })
+}
+
+/**
+ * Para exibir: um pack, combo ou dose não tem estoque nem custo próprios. Mostra quantos dá
+ * para montar com os itens e quanto eles custam (mesmas contas do servidor). Não gravar na cópia.
+ */
+export function comDisponivel(lista: Produto[]): Produto[] {
+  const porId = new Map(lista.map((p) => [Number(p.id), p]))
+  return lista.map((p) => {
+    if (!p.componentes?.length) return p
+    let estoque = Infinity
+    let custo = 0
+    for (const c of p.componentes) {
+      const item = porId.get(Number(c.componente_id))
+      const rende = c.em_doses ? (item?.doses_por_unidade ?? 1) : 1
+      const saldo = item ? item.estoque * rende + (c.em_doses ? (item.doses_abertas ?? 0) : 0) : 0
+      estoque = Math.min(estoque, Math.floor(saldo / c.quantidade))
+      custo += ((item?.custo_centavos ?? 0) * c.quantidade) / rende
+    }
+    return { ...p, estoque, custo_centavos: Math.round(custo) }
   })
 }
 

@@ -5,6 +5,14 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+> Aplicar a migração `20261213000001` no Supabase **antes** de publicar esta versão. Ela é compatível com a 0.5.0.
+
+### Adicionado
+- **Packs, combos e doses baixam o estoque das garrafas e latas** (*Produtos → Composição*), com e sem internet. O
+  disponível e o custo passam a vir dos itens, e cancelamento e devolução devolvem cada um deles.
+- Garrafa vendida em doses: informa quanto ela rende; a venda abre a garrafa sozinha e o programa mostra as doses que
+  restam. *Estoque → Garrafa aberta* corrige as doses quando a conta não bate.
+
 ## [0.5.0] - 2026-12-12
 
 > Requer a migração `20261212000001` no Supabase (aplicada em 2026-12-12, compatível com a 0.4.x).

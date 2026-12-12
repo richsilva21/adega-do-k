@@ -25,6 +25,12 @@ export interface Categoria {
   ativo: boolean
 }
 
+export interface Componente {
+  componente_id: number
+  quantidade: number
+  em_doses: boolean
+}
+
 export interface Produto {
   id: number
   nome: string
@@ -37,6 +43,11 @@ export interface Produto {
   estoque_minimo: number
   fornecedor_id: number | null
   ativo: boolean
+  /** itens que formam um pack, combo ou dose; ausente em cópias locais de versões antigas */
+  componentes?: Componente[]
+  /** quantas doses a garrafa rende (null = não é vendida em doses) */
+  doses_por_unidade?: number | null
+  doses_abertas?: number
 }
 
 export interface Pessoa {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { q, rpc, sb } from '@/lib/supabase'
 import { formatarReais } from '@/lib/dinheiro'
 import { formatarDataHora } from '@/lib/datas'
@@ -8,7 +8,7 @@ import { carregarCadastro } from '@/lib/copia-local'
 import { dadosCadastro } from '@/lib/offline'
 import { AVISO_NA_FILA, useRegistrar, useSincronizacao } from '@/components/Sincronizador'
 import { baixarArquivo, centavosCsv, gerarCsv } from '@/lib/csv'
-import type { Categoria, Pessoa, Produto } from '@/lib/tipos'
+import type { Categoria, Componente, Pessoa, Produto } from '@/lib/tipos'
 import { Campo, CampoDinheiro, Carregando, Falha, Modal, Vazio, useAcao, useAvisos, useDados } from '@/components/ui'
 
 interface Cadastros {
@@ -46,6 +46,7 @@ export function Produtos() {
   const [filtro, setFiltro] = useState<'ativos' | 'baixo' | 'inativos' | 'todos'>('ativos')
   const [editando, setEditando] = useState<Produto | 'novo' | null>(null)
   const [movimentando, setMovimentando] = useState<Produto | null>(null)
+  const [compondo, setCompondo] = useState<Produto | null>(null)
   const [historico, setHistorico] = useState<Produto | null>(null)
   const [categoriasAberto, setCategoriasAberto] = useState(false)
 
@@ -54,7 +55,7 @@ export function Produtos() {
     return (dados?.produtos ?? []).filter((p) => {
       if (filtro === 'ativos' && !p.ativo) return false
       if (filtro === 'inativos' && p.ativo) return false
-      if (filtro === 'baixo' && !(p.ativo && p.estoque <= p.estoque_minimo)) return false
+      if (filtro === 'baixo' && !(p.ativo && !p.componentes?.length && p.estoque <= p.estoque_minimo)) return false
       if (categoria && String(p.categoria_id) !== categoria) return false
       if (!t) return true
       return (
@@ -151,6 +152,11 @@ export function Produtos() {
                 <tr key={p.id} className={p.ativo ? '' : 'inativo'}>
                   <td>
                     {p.nome}
+                    {!!p.componentes?.length && (
+                      <div className="muted" style={{ fontSize: 12 }}>
+                        {descreverComponentes(p, dados?.produtos ?? [])}
+                      </div>
+                    )}
                     {p.marca && <div className="muted" style={{ fontSize: 12 }}>{p.marca}</div>}
                   </td>
                   <td>{nomeCategoria(p.categoria_id)}</td>
@@ -163,10 +169,15 @@ export function Produtos() {
                     ) : (
                       p.estoque
                     )}
+                    {!!p.doses_por_unidade && (
+                      <div className="muted" style={{ fontSize: 12 }}>
+                        {p.doses_abertas ? `+ ${p.doses_abertas} ${p.doses_abertas === 1 ? 'dose' : 'doses'}` : `rende ${p.doses_por_unidade}`}
+                      </div>
+                    )}
                   </td>
                   <td className="num">{p.estoque_minimo}</td>
                   <td>
-                    <div className="acoes" style={{ justifyContent: 'flex-end' }}>
+                    <div className="acoes" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
                       <button
                         className="btn btn-peq"
                         disabled={!online || p.id < 0}
@@ -179,11 +190,25 @@ export function Produtos() {
                         <>
                           <button
                             className="btn btn-peq"
-                            disabled={!online || p.id < 0}
-                            title={online ? '' : 'Entrada, perda e ajuste de estoque precisam de internet'}
+                            disabled={!online || p.id < 0 || !!p.componentes?.length}
+                            title={
+                              !online
+                                ? 'Entrada, perda e ajuste de estoque precisam de internet'
+                                : p.componentes?.length
+                                  ? 'O estoque vem dos itens que compõem o produto'
+                                  : ''
+                            }
                             onClick={() => setMovimentando(p)}
                           >
                             Estoque
+                          </button>
+                          <button
+                            className="btn btn-peq"
+                            disabled={!online || p.id < 0}
+                            title={online ? 'Pack, combo ou dose: de que este produto é feito' : 'A composição precisa de internet'}
+                            onClick={() => setCompondo(p)}
+                          >
+                            Composição
                           </button>
                           <button className="btn btn-peq" onClick={() => setEditando(p)}>
                             Editar
@@ -218,6 +243,17 @@ export function Produtos() {
           aoFechar={() => setMovimentando(null)}
           aoSalvar={() => {
             setMovimentando(null)
+            void recarregar()
+          }}
+        />
+      )}
+      {compondo && dados && (
+        <Composicao
+          produto={compondo}
+          produtos={dados.produtos}
+          aoFechar={() => setCompondo(null)}
+          aoSalvar={() => {
+            setCompondo(null)
             void recarregar()
           }}
         />
@@ -323,8 +359,12 @@ function FormProduto(props: { produto: Produto | null; cadastros: Cadastros; aoF
             ))}
           </select>
         </Campo>
-        <Campo rotulo="Custo">
-          <CampoDinheiro valor={custo} aoMudar={setCusto} />
+        <Campo rotulo="Custo" dica={p?.componentes?.length ? 'Soma do custo dos itens da composição.' : undefined}>
+          {p?.componentes?.length ? (
+            <input value={formatarReais(custo ?? 0)} disabled />
+          ) : (
+            <CampoDinheiro valor={custo} aoMudar={setCusto} />
+          )}
         </Campo>
         <Campo rotulo="Preço de venda" dica={margem !== null ? `Margem: ${margem.toLocaleString('pt-BR')}%` : undefined}>
           <CampoDinheiro valor={preco} aoMudar={setPreco} />
@@ -333,7 +373,7 @@ function FormProduto(props: { produto: Produto | null; cadastros: Cadastros; aoF
           <input type="number" min={0} value={minimo} onChange={(e) => setMinimo(e.target.value)} />
         </Campo>
         {p ? (
-          <Campo rotulo="Estoque atual" dica="Altere pelo botão Estoque (entrada, perda ou ajuste).">
+          <Campo rotulo="Estoque atual" dica={p.componentes?.length ? 'Quantos dá para montar com os itens.' : 'Altere pelo botão Estoque (entrada, perda ou ajuste).'}>
             <input value={p.estoque} disabled />
           </Campo>
         ) : (
@@ -350,8 +390,142 @@ function FormProduto(props: { produto: Produto | null; cadastros: Cadastros; aoF
   )
 }
 
+/** "15 × Skol 269ml" · "1 dose de Gin + 1 × Red Bull" */
+function descreverComponentes(p: Produto, produtos: Produto[]): string {
+  return (p.componentes ?? [])
+    .map((c) => {
+      const nome = produtos.find((x) => x.id === c.componente_id)?.nome ?? '?'
+      return c.em_doses ? `${c.quantidade} ${c.quantidade === 1 ? 'dose' : 'doses'} de ${nome}` : `${c.quantidade} × ${nome}`
+    })
+    .join(' + ')
+}
+
+function Composicao(props: { produto: Produto; produtos: Produto[]; aoFechar(): void; aoSalvar(): void }) {
+  const p = props.produto
+  const [itens, setItens] = useState<Componente[]>(p.componentes ?? [])
+  const [rende, setRende] = useState(p.doses_por_unidade ? String(p.doses_por_unidade) : '')
+  const { ocupado, executar } = useAcao()
+  const { avisar } = useAvisos()
+  const usadoEm = props.produtos.filter((x) => x.componentes?.some((c) => c.componente_id === p.id))
+  const opcoes = props.produtos.filter(
+    (x) =>
+      x.id > 0 &&
+      x.id !== p.id &&
+      !x.componentes?.length &&
+      (x.ativo || itens.some((i) => i.componente_id === x.id)) // um item inativo já usado continua na lista
+  )
+  const rendimento = rende.trim() ? Math.floor(Number(rende)) : null
+  const mudar = (n: number, campos: Partial<Componente>) =>
+    setItens((l) => l.map((i, k) => (k === n ? { ...i, ...campos } : i)))
+  const repetido = new Set(itens.map((i) => i.componente_id)).size !== itens.length
+  const valido =
+    !repetido &&
+    itens.every((i) => i.componente_id && i.quantidade >= 1 && i.quantidade <= 999) &&
+    (itens.length > 0 || rendimento === null || (rendimento >= 2 && rendimento <= 500))
+
+  const salvar = () =>
+    executar(async () => {
+      await rpc('salvar_composicao', {
+        p_produto_id: p.id,
+        p_componentes: itens,
+        p_doses_por_unidade: itens.length ? null : rendimento
+      })
+      avisar('Composição salva.')
+      props.aoSalvar()
+    })
+
+  return (
+    <Modal
+      titulo={`Composição — ${p.nome}`}
+      aoFechar={props.aoFechar}
+      largura={680}
+      rodape={
+        <>
+          <button className="btn" onClick={props.aoFechar}>
+            Cancelar
+          </button>
+          <button className="btn btn-primario" disabled={!valido || ocupado} onClick={salvar}>
+            Salvar
+          </button>
+        </>
+      }
+    >
+      {usadoEm.length > 0 ? (
+        <p className="muted">Faz parte de: {usadoEm.map((x) => x.nome).join(', ')}.</p>
+      ) : (
+        <>
+          <p className="muted">
+            Para pack, combo ou dose, diga o que sai do estoque a cada venda. Garrafas e latas avulsas ficam sem itens.
+          </p>
+          {itens.map((i, n) => {
+            const item = props.produtos.find((x) => x.id === i.componente_id)
+            return (
+              <div key={n} className="linha">
+                <input
+                  type="number"
+                  min={1}
+                  max={999}
+                  aria-label="Quantidade"
+                  value={i.quantidade || ''}
+                  onChange={(e) => mudar(n, { quantidade: Math.floor(Number(e.target.value)) })}
+                  style={{ width: 80 }}
+                />
+                <select
+                  aria-label="Unidade ou dose"
+                  value={i.em_doses ? 'dose' : 'un'}
+                  onChange={(e) => mudar(n, { em_doses: e.target.value === 'dose' })}
+                  style={{ width: 110 }}
+                >
+                  <option value="un">unidade</option>
+                  {(item?.doses_por_unidade || i.em_doses) && <option value="dose">dose</option>}
+                </select>
+                <select
+                  aria-label="Item"
+                  value={i.componente_id || ''}
+                  onChange={(e) => mudar(n, { componente_id: Number(e.target.value), em_doses: false })}
+                  style={{ flex: 1 }}
+                >
+                  <option value="">Escolha o item</option>
+                  {opcoes.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.nome}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="btn-icone"
+                  title="Remover item"
+                  aria-label="Remover item"
+                  onClick={() => setItens((l) => l.filter((_, k) => k !== n))}
+                >
+                  <Trash2 size={16} strokeWidth={1.5} />
+                </button>
+              </div>
+            )
+          })}
+          <div>
+            <button
+              className="btn"
+              onClick={() => setItens((l) => [...l, { componente_id: 0, quantidade: 1, em_doses: false }])}
+            >
+              <Plus size={16} strokeWidth={1.5} />
+              Adicionar item
+            </button>
+          </div>
+          {repetido && <div className="falha">O mesmo item aparece duas vezes.</div>}
+        </>
+      )}
+      {!itens.length && (
+        <Campo rotulo="Quantas doses rende a garrafa" dica="Só para bebidas vendidas em dose. Deixe vazio nas demais.">
+          <input type="number" min={2} max={500} value={rende} onChange={(e) => setRende(e.target.value)} />
+        </Campo>
+      )}
+    </Modal>
+  )
+}
+
 function MovimentarEstoque(props: { produto: Produto; fornecedores: Pessoa[]; aoFechar(): void; aoSalvar(): void }) {
-  const [tipo, setTipo] = useState<'entrada' | 'perda' | 'ajuste'>('entrada')
+  const [tipo, setTipo] = useState<'entrada' | 'perda' | 'ajuste' | 'aberta'>('entrada')
   const [qtd, setQtd] = useState('')
   const [custo, setCusto] = useState<number | null>(null)
   const [fornecedorId, setFornecedorId] = useState(props.produto.fornecedor_id ? String(props.produto.fornecedor_id) : '')
@@ -360,7 +534,7 @@ function MovimentarEstoque(props: { produto: Produto; fornecedores: Pessoa[]; ao
   const { avisar } = useAvisos()
   const n = Math.floor(Number(qtd))
   const valido =
-    qtd !== '' && n >= 0 && (tipo === 'ajuste' || n > 0) && (tipo === 'entrada' || motivo.trim().length >= 3)
+    qtd !== '' && n >= 0 && (tipo === 'ajuste' || tipo === 'aberta' || n > 0) && (tipo === 'entrada' || motivo.trim().length >= 3)
   const novoSaldo = tipo === 'entrada' ? props.produto.estoque + n : tipo === 'perda' ? props.produto.estoque - n : n
 
   return (
@@ -377,14 +551,18 @@ function MovimentarEstoque(props: { produto: Produto; fornecedores: Pessoa[]; ao
             disabled={!valido || ocupado}
             onClick={() =>
               executar(async () => {
-                await rpc('movimentar_estoque', {
-                  p_produto_id: props.produto.id,
-                  p_tipo: tipo,
-                  p_quantidade: n,
-                  p_motivo: motivo || null,
-                  p_custo_unitario_centavos: tipo === 'entrada' ? custo : null,
-                  p_fornecedor_id: tipo === 'entrada' && fornecedorId ? Number(fornecedorId) : null
-                })
+                if (tipo === 'aberta') {
+                  await rpc('ajustar_garrafa_aberta', { p_produto_id: props.produto.id, p_doses_abertas: n, p_motivo: motivo })
+                } else {
+                  await rpc('movimentar_estoque', {
+                    p_produto_id: props.produto.id,
+                    p_tipo: tipo,
+                    p_quantidade: n,
+                    p_motivo: motivo || null,
+                    p_custo_unitario_centavos: tipo === 'entrada' ? custo : null,
+                    p_fornecedor_id: tipo === 'entrada' && fornecedorId ? Number(fornecedorId) : null
+                  })
+                }
                 avisar('Estoque atualizado.')
                 props.aoSalvar()
               })
@@ -401,11 +579,18 @@ function MovimentarEstoque(props: { produto: Produto; fornecedores: Pessoa[]; ao
             {TIPOS_MOV[t]}
           </button>
         ))}
+        {!!props.produto.doses_por_unidade && (
+          <button className={tipo === 'aberta' ? 'ativa' : ''} onClick={() => setTipo('aberta')}>
+            Garrafa aberta
+          </button>
+        )}
       </div>
       <div className="form">
         <Campo
-          rotulo={tipo === 'ajuste' ? 'Quantidade contada (novo saldo)' : 'Quantidade'}
-          dica={`Saldo atual: ${props.produto.estoque} → ${Number.isFinite(novoSaldo) && qtd !== '' ? novoSaldo : '?'}`}
+          rotulo={
+            tipo === 'aberta' ? 'Doses que restam na garrafa aberta' : tipo === 'ajuste' ? 'Quantidade contada (novo saldo)' : 'Quantidade'
+          }
+          dica={tipo === 'aberta' ? `No sistema: ${props.produto.doses_abertas ?? 0} de ${props.produto.doses_por_unidade}` : `Saldo atual: ${props.produto.estoque} → ${Number.isFinite(novoSaldo) && qtd !== '' ? novoSaldo : '?'}`}
         >
           <input autoFocus type="number" min={0} value={qtd} onChange={(e) => setQtd(e.target.value)} />
         </Campo>
@@ -444,6 +629,8 @@ function HistoricoProduto({ produto, aoFechar }: { produto: Produto; aoFechar():
           tipo: string
           quantidade: number
           estoque_resultante: number
+          doses: number
+          doses_abertas_resultante: number
           motivo: string | null
           criado_em: string
           custo_unitario_centavos: number | null
@@ -483,11 +670,14 @@ function HistoricoProduto({ produto, aoFechar }: { produto: Produto; aoFechar():
                 <tr key={m.id}>
                   <td>{formatarDataHora(m.criado_em)}</td>
                   <td>{TIPOS_MOV[m.tipo] ?? m.tipo}</td>
-                  <td className={`num ${m.quantidade < 0 ? 'neg' : 'pos'}`}>
-                    {m.quantidade > 0 ? '+' : ''}
-                    {m.quantidade}
+                  <td className={`num ${(m.doses || m.quantidade) < 0 ? 'neg' : 'pos'}`}>
+                    {(m.doses || m.quantidade) > 0 ? '+' : ''}
+                    {m.doses ? `${m.doses} ${Math.abs(m.doses) === 1 ? 'dose' : 'doses'}` : m.quantidade}
                   </td>
-                  <td className="num">{m.estoque_resultante}</td>
+                  <td className="num">
+                    {m.estoque_resultante}
+                    {m.doses_abertas_resultante > 0 && ` + ${m.doses_abertas_resultante} ds`}
+                  </td>
                   <td>
                     {[m.motivo, m.fornecedores?.nome, m.custo_unitario_centavos !== null ? `custo ${formatarReais(m.custo_unitario_centavos)}` : null]
                       .filter(Boolean)

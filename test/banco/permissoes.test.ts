@@ -10,6 +10,7 @@ let b: Banco
 /** Únicas funções que o app pode chamar. Ao criar uma nova, confira exigir_papel() e inclua aqui. */
 const PERMITIDAS = [
   'abrir_caixa',
+  'ajustar_garrafa_aberta',
   'cancelar_venda',
   'fechar_caixa',
   'finalizar_venda',
@@ -34,6 +35,7 @@ const PERMITIDAS = [
   'rel_resultado',
   'rel_vendas_periodo',
   'resumo_caixa',
+  'salvar_composicao',
   'salvar_pedido'
 ]
 

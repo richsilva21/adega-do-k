@@ -11,6 +11,7 @@
 | D15 | Com internet, fechar o caixa exige a fila daquele caixa vazia; sem internet, fecha com os valores do computador e o fechamento é enviado por último | Evita fechamento com vendas fora da conferência |
 | D16 | Fechamento offline não fecha a loja se outro computador usou o caixa | A contagem de uma gaveta não representa o caixa todo; fica registrada para o gerente |
 | D17 | Login offline por verificador local, com validade de 30 dias | Permite troca de turno sem internet sem guardar senha; a validade limita o acesso de quem foi desativado |
+| D19 | Pack, combo e dose não têm estoque próprio; a composição fica gravada em cada venda | Um só saldo por garrafa ou lata; mudar a receita não altera o que volta num cancelamento antigo |
 | D18 | Conflito de cadastro: vale o que está no servidor | A edição online é mais recente do ponto de vista da loja; o valor informado offline aparece no relatório |
 | D6 | Um caixa aberto por loja | Modelo do sistema anterior; simplifica conferência |
 | D7 | Cancelamento só com o caixa da venda aberto; depois, devolução | O dinheiro de um caixa fechado já foi conferido; a saída precisa ocorrer no caixa atual |

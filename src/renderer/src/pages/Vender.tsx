@@ -362,7 +362,7 @@ export function Vender() {
               <span className="preco num" style={{ textAlign: 'left' }}>
                 {formatarReais(p.preco_centavos)}
               </span>
-              <small className={p.estoque <= p.estoque_minimo ? 'neg' : ''}>{p.estoque} em estoque</small>
+              <small className={p.estoque <= p.estoque_minimo ? 'neg' : ''}>{p.estoque} {p.componentes?.length ? 'disponíveis' : 'em estoque'}</small>
             </button>
           ))}
           {!resultados.length && <div className="vazio">Nenhum produto encontrado</div>}

@@ -15,7 +15,7 @@ Itens **não concluídos** nesta versão — nada abaixo é simulado no app.
 | Impressão **térmica direta (ESC/POS)** e gaveta automática | Não implementado | A impressão usa o diálogo do Windows; funciona com impressoras térmicas instaladas como impressora comum (layout 80 mm) |
 | Mais de **um caixa aberto ao mesmo tempo** (vários balcões com caixas separados) | Não implementado | Hoje há um caixa por loja; vários computadores vendem no mesmo caixa |
 | **Reabertura de caixa** fechado | Não implementado (intencional) | Correções após o fechamento via devolução/ajuste |
-| Produtos **fracionados/a granel** (kg, ml) e kits/combos | Não implementado | Quantidades são inteiras |
+| Produtos **a granel** (kg, ml) e combos com escolha do sabor na hora | Não implementado | Quantidades são inteiras (garrafas podem ser vendidas em doses); cada combo tem itens fixos |
 | Preço promocional/agendado, múltiplas tabelas de preço | Não implementado | — |
 | Contas a pagar/receber, fiado | Não implementado | — |
 | Bloqueio automático de tela por inatividade | Não implementado | Configure o tempo máximo de sessão no Supabase |

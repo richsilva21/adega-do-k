@@ -58,6 +58,17 @@ Em **Minha conta → Taxas da maquininha**, informe para débito, crédito e Pix
 - Vendas feitas antes da versão 0.4.0 não têm taxa gravada e usam o custo atual do produto (aparece como
   “estimado” no detalhe da venda).
 
+## Packs, combos e doses (gerente/admin)
+
+Em **Produtos → Composição**, com internet:
+1. Bebida vendida em dose: abra a composição da **garrafa** e informe quantas doses ela rende.
+2. No pack, combo ou dose, adicione o que sai do estoque a cada venda. Ex.: pack = 15 unidades de Skol;
+   dose com energético = 1 **dose** de gin + 1 **unidade** de Red Bull.
+
+Esses produtos não têm estoque próprio: o número mostrado é quantos dá para montar, e o custo é a soma dos itens.
+Dê entrada só nas garrafas e latas. Se a garrafa aberta não bater com o sistema, corrija em
+**Estoque → Garrafa aberta**.
+
 ## Estoque (gerente/admin)
 
 Em **Produtos → Estoque**:
