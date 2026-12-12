@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell, Menu } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, powerMonitor, safeStorage, session, shell, Menu } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { promises as fs } from 'node:fs'
@@ -215,13 +215,43 @@ async function imprimir(html: string): Promise<{ ok: boolean; erro?: string }> {
 // ---------------------------------------------------------------------------
 // Atualização automática (GitHub Releases)
 // ---------------------------------------------------------------------------
+// O balcão fica aberto o dia todo: procurar só ao abrir não basta.
+const INTERVALO_ATUALIZACAO = 2 * 60 * 60 * 1000 // a cada 2 horas
+let estadoAtualizacao: EstadoAtualizacao | null = null
+let verificando = false
+
 function enviarAtualizacao(e: EstadoAtualizacao) {
+  // depois de pronta, não deixa uma verificação posterior esconder o aviso
+  if (estadoAtualizacao?.tipo === 'pronta' && e.tipo !== 'pronta') return
+  estadoAtualizacao = e
   janela?.webContents.send('atualizacao', e)
+}
+
+/** Registro simples do atualizador em userData/logs/atualizacao.log (até ~1 MB, com rotação). */
+function registrarAtualizacao(nivel: string, msg: unknown) {
+  const pasta = join(app.getPath('userData'), 'logs')
+  const arq = join(pasta, 'atualizacao.log')
+  const linha = `${new Date().toISOString()} [${nivel}] ${typeof msg === 'string' ? msg : JSON.stringify(msg)}
+`
+  void fs
+    .mkdir(pasta, { recursive: true })
+    .then(async () => {
+      const st = await fs.stat(arq).catch(() => null)
+      if (st && st.size > 1_000_000) await fs.rename(arq, `${arq}.1`).catch(() => undefined)
+      await fs.appendFile(arq, linha)
+    })
+    .catch(() => undefined)
 }
 
 function configurarAtualizacao() {
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
+  autoUpdater.logger = {
+    info: (m: unknown) => registrarAtualizacao('info', m),
+    warn: (m: unknown) => registrarAtualizacao('aviso', m),
+    error: (m: unknown) => registrarAtualizacao('erro', m),
+    debug: () => undefined
+  }
   autoUpdater.on('checking-for-update', () => enviarAtualizacao({ tipo: 'verificando' }))
   autoUpdater.on('update-available', (i) => enviarAtualizacao({ tipo: 'disponivel', versao: i.version }))
   autoUpdater.on('update-not-available', () => enviarAtualizacao({ tipo: 'nenhuma' }))
@@ -235,9 +265,17 @@ async function verificarAtualizacao() {
     enviarAtualizacao({ tipo: 'erro', mensagem: 'Atualização automática só funciona no app instalado.' })
     return
   }
-  await autoUpdater.checkForUpdates().catch((err) =>
-    enviarAtualizacao({ tipo: 'erro', mensagem: err?.message ?? String(err) })
-  )
+  // já baixada (instala ao fechar) ou verificação em andamento: nada a fazer
+  if (verificando || estadoAtualizacao?.tipo === 'pronta') return
+  verificando = true
+  try {
+    await autoUpdater.checkForUpdates()
+  } catch (err) {
+    registrarAtualizacao('erro', (err as Error)?.message ?? String(err))
+    enviarAtualizacao({ tipo: 'erro', mensagem: (err as Error)?.message ?? String(err) })
+  } finally {
+    verificando = false
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -321,6 +359,7 @@ function registrarIpc() {
   })
 
   handle('atualizacao:verificar', () => verificarAtualizacao())
+  handle('atualizacao:estado', () => estadoAtualizacao)
   handle('atualizacao:instalar', () => {
     permitirFechar = true // a fila fica salva em userData e sobrevive à atualização
     autoUpdater.quitAndInstall()
@@ -343,7 +382,12 @@ app.whenReady().then(() => {
   registrarIpc()
   configurarAtualizacao()
   criarJanela()
-  if (app.isPackaged) setTimeout(() => void verificarAtualizacao(), 10_000)
+  if (app.isPackaged) {
+    setTimeout(() => void verificarAtualizacao(), 10_000)
+    setInterval(() => void verificarAtualizacao(), INTERVALO_ATUALIZACAO)
+    // computador que dormiu à noite: procura logo ao acordar
+    powerMonitor.on('resume', () => setTimeout(() => void verificarAtualizacao(), 60_000))
+  }
 })
 
 app.on('window-all-closed', () => app.quit())

@@ -95,6 +95,8 @@ export interface AdegaApi {
   atualizacao: {
     verificar(): Promise<void>
     instalar(): Promise<void>
+    /** Último estado conhecido (para telas abertas depois do evento). */
+    estado(): Promise<EstadoAtualizacao | null>
     aoMudar(cb: (e: EstadoAtualizacao) => void): () => void
   }
 }

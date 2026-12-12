@@ -28,6 +28,7 @@ const api: AdegaApi = {
   atualizacao: {
     verificar: () => ipcRenderer.invoke('atualizacao:verificar'),
     instalar: () => ipcRenderer.invoke('atualizacao:instalar'),
+    estado: () => ipcRenderer.invoke('atualizacao:estado'),
     aoMudar: (cb) => {
       const ouvinte = (_: unknown, e: EstadoAtualizacao) => cb(e)
       ipcRenderer.on('atualizacao', ouvinte)

@@ -5,6 +5,12 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+### Corrigido
+- O app só procurava atualização ao abrir. Num balcão que fica aberto o dia todo, versões novas não chegavam.
+  Agora procura a cada 2 horas e ao voltar da suspensão.
+- O aviso "nova versão pronta" se perdia se o download terminasse com a tela de login aberta.
+- Aviso de download em andamento e registro do atualizador em `%APPDATA%\Adega Caixa\logstualizacao.log`.
+
 ## [0.4.1] - 2026-12-12
 
 ### Corrigido

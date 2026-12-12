@@ -62,6 +62,8 @@ export function Layout() {
     }
     window.addEventListener('keydown', tecla)
     const parar = window.adega.atualizacao.aoMudar(setAtualizacao)
+    // o download pode ter terminado antes desta tela abrir (ex.: durante o login)
+    void window.adega.atualizacao.estado().then((e) => e && setAtualizacao((atual) => atual ?? e))
     return () => {
       window.removeEventListener('keydown', tecla)
       parar()
@@ -100,6 +102,13 @@ export function Layout() {
       </aside>
       <main className="conteudo">
         <FaixaConexao />
+        {(atualizacao?.tipo === 'disponivel' || atualizacao?.tipo === 'baixando') && (
+          <div className="faixa faixa-info">
+            Baixando a nova versão
+            {atualizacao.tipo === 'baixando' ? ` (${atualizacao.percentual}%)` : ` ${atualizacao.versao}`}. Pode continuar
+            usando normalmente
+          </div>
+        )}
         {atualizacao?.tipo === 'pronta' && (
           <div className="faixa faixa-info linha">
             <span style={{ flex: 1 }}>Versão {atualizacao.versao} pronta. Ela será instalada ao fechar o programa</span>
