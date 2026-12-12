@@ -5,6 +5,24 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+### Corrigido
+- Trocar de tela no meio de uma venda (ex.: F8 para abrir o caixa) apagava o carrinho. Agora a venda em
+  andamento é mantida até ser concluída ou limpa (por usuário, enquanto o programa estiver aberto).
+- Atalhos F1/F7/F8/F9 funcionavam com a janela de pagamento aberta e tiravam o atendente da venda.
+- Código de barras não cadastrado podia adicionar o primeiro produto "parecido" da busca. Agora avisa que o
+  código não está cadastrado.
+- F4 sem caixa aberto abria o pagamento e criava um pedido em aberto à toa; agora só avisa.
+- Pagamento em cartão/Pix acima do que faltava não era lançado (sem aviso); agora lança o valor que falta.
+- Campo de quantidade no carrinho seleciona o número ao clicar, para digitar por cima.
+- Pedidos: venda finalizada passa a ser filtrada pela data da finalização (igual aos relatórios) e
+  cancelada pela data do cancelamento.
+- "Continuar pedido" pede confirmação se houver outra venda em andamento.
+- Exportar produtos em CSV não inclui mais o custo para operadores (a tela já escondia).
+
+### Testes
+- Simulação de dois dias de loja (vendas de dois atendentes, pedidos, cancelamento, devoluções, vendas sem
+  internet, taxas, sangria e fechamento) conferindo estoque, caixa e relatórios entre si.
+
 ## [0.4.0] - 2026-12-01
 
 ### Adicionado

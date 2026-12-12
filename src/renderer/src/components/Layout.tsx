@@ -52,6 +52,8 @@ export function Layout() {
 
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
+      // com uma janela aberta (ex.: recebendo pagamento) os atalhos de tela ficam desligados
+      if (document.querySelector('.modal-fundo')) return
       const item = ITENS.find((i) => i.tecla === e.key)
       if (item && (!item.papeis || pode(...item.papeis))) {
         e.preventDefault()

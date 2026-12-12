@@ -6,6 +6,7 @@ import { formatarReais } from '@/lib/dinheiro'
 import { fimDoDiaUTC, formatarDataHora, hojeISO, inicioDoDiaUTC } from '@/lib/datas'
 import { useAuth } from '@/lib/auth'
 import { carregarVenda, imprimirVenda, STATUS_VENDA, type VendaCompleta } from '@/lib/vendas'
+import { haVendaEmAndamento } from './Vender'
 import { FORMAS, NOME_FORMA, type Forma, type ResultadoVenda, type Venda } from '@/lib/tipos'
 import { Campo, Carregando, ConfirmarComMotivo, Falha, Modal, Vazio, useAcao, useAvisos, useDados } from '@/components/ui'
 
@@ -27,7 +28,19 @@ export function Pedidos() {
     if (numero.trim()) {
       consulta = consulta.eq('id', Number(numero.replace(/\D/g, '')) || 0)
     } else {
-      if (status !== 'aberta') consulta = consulta.gte('criado_em', inicioDoDiaUTC(de)).lte('criado_em', fimDoDiaUTC(ate))
+      const a = inicioDoDiaUTC(de)
+      const z = fimDoDiaUTC(ate)
+      // venda finalizada conta pela data em que foi finalizada (como nos relatórios);
+      // cancelada, pela data do cancelamento; pedido, pela data em que foi criado
+      if (status === 'finalizada') consulta = consulta.gte('finalizada_em', a).lte('finalizada_em', z)
+      else if (status === 'cancelada') consulta = consulta.gte('cancelada_em', a).lte('cancelada_em', z)
+      else if (status === 'todas') {
+        consulta = consulta.or(
+          `and(finalizada_em.gte.${a},finalizada_em.lte.${z}),` +
+            `and(finalizada_em.is.null,cancelada_em.gte.${a},cancelada_em.lte.${z}),` +
+            `and(finalizada_em.is.null,cancelada_em.is.null,criado_em.gte.${a},criado_em.lte.${z})`
+        )
+      }
       if (status !== 'todas') consulta = consulta.eq('status', status)
     }
     const vendas = await q<VendaLista[]>(consulta)
@@ -164,7 +177,18 @@ function DetalheVenda({ id, aoFechar, aoMudar }: { id: number; aoFechar(): void;
       rodape={
         <>
           {v.status === 'aberta' && (
-            <button className="btn btn-primario" onClick={() => navegar(`/vender?pedido=${v.id}`)}>
+            <button
+              className="btn btn-primario"
+              onClick={() => {
+                if (
+                  haVendaEmAndamento() &&
+                  !window.confirm('Há uma venda em andamento na tela de venda. Substituir pelo pedido #' + v.id + '?')
+                ) {
+                  return
+                }
+                navegar(`/vender?pedido=${v.id}`)
+              }}
+            >
               Continuar pedido
             </button>
           )}

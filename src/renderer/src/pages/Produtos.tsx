@@ -64,13 +64,13 @@ export function Produtos() {
     baixarArquivo(
       'produtos.csv',
       gerarCsv(
-        ['Código de barras', 'Nome', 'Categoria', 'Marca', 'Custo', 'Preço', 'Estoque', 'Estoque mínimo', 'Ativo'],
+        ['Código de barras', 'Nome', 'Categoria', 'Marca', ...(gestor ? ['Custo'] : []), 'Preço', 'Estoque', 'Estoque mínimo', 'Ativo'],
         lista.map((p) => [
           p.codigo_barras,
           p.nome,
           nomeCategoria(p.categoria_id),
           p.marca,
-          centavosCsv(p.custo_centavos),
+          ...(gestor ? [centavosCsv(p.custo_centavos)] : []),
           centavosCsv(p.preco_centavos),
           p.estoque,
           p.estoque_minimo,

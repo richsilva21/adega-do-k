@@ -29,20 +29,43 @@ const normalizar = (s: string) =>
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
 
+/**
+ * Rascunho da venda em andamento. Fica fora do componente para não se perder quando o
+ * atendente troca de tela (ex.: vai abrir o caixa com o cliente esperando). É por usuário
+ * e só vive enquanto o programa está aberto.
+ */
+interface Rascunho {
+  usuarioId: string
+  carrinho: ItemCarrinho[]
+  desconto: number | null
+  clienteId: number | null
+  observacao: string
+  pedidoId: number | null
+  assinaturaSalva: string | null
+}
+let rascunho: Rascunho | null = null
+
+/** Há venda em andamento no PDV? (usado antes de substituir o carrinho por um pedido salvo) */
+export function haVendaEmAndamento(): boolean {
+  return !!rascunho && rascunho.carrinho.length > 0
+}
+
 export function Vender() {
   const { avisar, erro } = useAvisos()
+  const { perfil } = useAuth()
+  const inicial = rascunho && rascunho.usuarioId === perfil?.id ? rascunho : null
   const [params, setParams] = useSearchParams()
   const [produtos, setProdutos] = useState<Produto[]>([])
   const [clientes, setClientes] = useState<Pessoa[]>([])
   const [caixa, setCaixa] = useState<CaixaEmCache | null | undefined>(undefined)
   const [busca, setBusca] = useState('')
   const [selecionado, setSelecionado] = useState(0)
-  const [carrinho, setCarrinho] = useState<ItemCarrinho[]>([])
-  const [desconto, setDesconto] = useState<number | null>(0)
-  const [clienteId, setClienteId] = useState<number | null>(null)
-  const [observacao, setObservacao] = useState('')
-  const [pedidoId, setPedidoId] = useState<number | null>(null)
-  const [assinaturaSalva, setAssinaturaSalva] = useState<string | null>(null)
+  const [carrinho, setCarrinho] = useState<ItemCarrinho[]>(inicial?.carrinho ?? [])
+  const [desconto, setDesconto] = useState<number | null>(inicial?.desconto ?? 0)
+  const [clienteId, setClienteId] = useState<number | null>(inicial?.clienteId ?? null)
+  const [observacao, setObservacao] = useState(inicial?.observacao ?? '')
+  const [pedidoId, setPedidoId] = useState<number | null>(inicial?.pedidoId ?? null)
+  const [assinaturaSalva, setAssinaturaSalva] = useState<string | null>(inicial?.assinaturaSalva ?? null)
   const [pagando, setPagando] = useState(false)
   const [concluida, setConcluida] = useState<{
     id: number | null
@@ -51,10 +74,14 @@ export function Vender() {
   } | null>(null)
   const buscaRef = useRef<HTMLInputElement>(null)
   const { ocupado, executar } = useAcao()
-  const { perfil } = useAuth()
   const { online, marcarOffline } = useConexao()
   const { filaDisponivel } = useSincronizacao()
   const caixaAberto = !!caixa
+
+  useEffect(() => {
+    if (!perfil) return
+    rascunho = { usuarioId: perfil.id, carrinho, desconto, clienteId, observacao, pedidoId, assinaturaSalva }
+  }, [perfil, carrinho, desconto, clienteId, observacao, pedidoId, assinaturaSalva])
 
   // ----------------------------------------------------------- dados
   // Online: busca no servidor e atualiza a cópia local. Sem internet: usa a cópia local.
@@ -191,9 +218,16 @@ export function Vender() {
     const termo = (m ? m[2] : busca).trim()
     if (!termo && !m) return
     const exato = produtos.find((p) => p.codigo_barras && p.codigo_barras === termo)
+    // Um código lido pelo leitor (só números, 8+ dígitos) que não existe NÃO pode cair no
+    // primeiro produto da lista de busca: seria vender o produto errado.
+    if (!exato && /^\d{8,}$/.test(termo)) {
+      avisar(`Código de barras ${termo} não cadastrado`, 'erro')
+      setBusca('')
+      return
+    }
     const alvo = exato ?? resultados[selecionado]
     if (alvo) adicionar(alvo, qtd)
-    else avisar(`Produto "${termo}" não encontrado.`, 'erro')
+    else avisar(`Produto "${termo}" não encontrado`, 'erro')
   }
 
   // ----------------------------------------------------------- totais
@@ -244,7 +278,8 @@ export function Vender() {
         buscaRef.current?.focus()
       } else if (e.key === 'F4' && carrinho.length) {
         e.preventDefault()
-        setPagando(true)
+        if (caixaAberto) setPagando(true)
+        else avisar(online ? 'Abra o caixa antes de receber' : 'Sem caixa aberto conhecido neste computador', 'erro')
       } else if (e.key === 'F6' && carrinho.length && online) {
         e.preventDefault()
         void guardarPedido()
@@ -350,6 +385,8 @@ export function Vender() {
                 </button>
                 <input
                   value={i.quantidade}
+                  aria-label={`Quantidade de ${i.nome}`}
+                  onFocus={(e) => e.target.select()}
                   inputMode="numeric"
                   onChange={(e) => {
                     const n = Math.max(1, Math.min(9999, Number(e.target.value.replace(/\D/g, '')) || 1))
@@ -646,12 +683,11 @@ function ModalPagamento(props: {
   const adicionar = (forma: Forma) => {
     const v = valor ?? 0
     if (v <= 0) return
-    if (forma !== 'dinheiro' && v > restante) {
-      setValor(restante)
-      return
-    }
-    setPagamentos((l) => [...l, { forma, valor_centavos: v }])
-    const novoRestante = Math.max(restante - v, 0)
+    // cartão e Pix não dão troco: lança no máximo o que falta
+    const lancar = forma === 'dinheiro' ? v : Math.min(v, restante)
+    if (lancar <= 0) return
+    setPagamentos((l) => [...l, { forma, valor_centavos: lancar }])
+    const novoRestante = Math.max(restante - lancar, 0)
     setValor(novoRestante || null)
     valorRef.current?.focus()
   }
