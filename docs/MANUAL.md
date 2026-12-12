@@ -16,7 +16,7 @@ Para trocar o servidor de um computador: **Ctrl + Shift + F12**.
 O programa procura versões novas ao abrir, a cada 2 horas e quando o computador volta da suspensão. Baixa em
 segundo plano (uma faixa mostra o andamento) e instala ao fechar, ou na hora pelo botão **Reiniciar agora**.
 Normalmente só a diferença é baixada (poucos MB). Histórico do atualizador:
-`%APPDATA%\Adega Caixa\logstualizacao.log`.
+`%APPDATA%\Adega Caixa\logstualizacao.log`.
 
 ## Rotina do dia
 
