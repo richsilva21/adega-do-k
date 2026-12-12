@@ -129,6 +129,26 @@ export function ProvedorAuth({ children }: { children: ReactNode }) {
     }
   }, [verificarSessao, limpar, usarDadosLocais])
 
+  // Conta desativada pelo administrador durante o expediente: confere o perfil a cada 10 min.
+  useEffect(() => {
+    if (!online || !sessaoConfirmada || !usuarioId) return
+    const t = setInterval(async () => {
+      try {
+        const p = await comLimiteDeTempo(carregarPerfil(usuarioId), 8000)
+        if (!p || !p.ativo) {
+          await sb().auth.signOut({ scope: 'local' }).catch(() => undefined)
+          limpar()
+        } else {
+          setPerfil(p) // ex.: perfil alterado de operador para gerente
+          await gravarCache(CACHE.perfil(p.id), p)
+        }
+      } catch {
+        // sem rede: tenta na próxima
+      }
+    }, 10 * 60_000)
+    return () => clearInterval(t)
+  }, [online, sessaoConfirmada, usuarioId, limpar])
+
   // Com internet e sessão ainda não confirmada: confirma agora e insiste a cada 15 s.
   useEffect(() => {
     if (!online || !usuarioId || sessaoConfirmada || carregando) return

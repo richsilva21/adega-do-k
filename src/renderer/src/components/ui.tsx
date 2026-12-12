@@ -67,18 +67,21 @@ export function Modal(props: {
   rodape?: ReactNode
   largura?: number
 }) {
+  const fundoRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        props.aoFechar()
-      }
+      if (e.key !== 'Escape') return
+      // com uma janela sobre a outra, o Esc fecha só a de cima
+      const abertas = document.querySelectorAll('.modal-fundo')
+      if (abertas[abertas.length - 1] !== fundoRef.current) return
+      e.stopPropagation()
+      props.aoFechar()
     }
     window.addEventListener('keydown', tecla, true)
     return () => window.removeEventListener('keydown', tecla, true)
   }, [props])
   return (
-    <div className="modal-fundo" onMouseDown={(e) => e.target === e.currentTarget && props.aoFechar()}>
+    <div ref={fundoRef} className="modal-fundo" onMouseDown={(e) => e.target === e.currentTarget && props.aoFechar()}>
       <div className="modal" style={{ maxWidth: props.largura ?? 560 }} role="dialog" aria-modal="true" aria-label={props.titulo}>
         <div className="modal-cab">
           <h2>{props.titulo}</h2>

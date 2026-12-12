@@ -78,6 +78,29 @@ export function Vender() {
   const { filaDisponivel } = useSincronizacao()
   const caixaAberto = !!caixa
 
+  // Preço alterado (neste ou em outro computador) com o produto já no carrinho:
+  // o carrinho passa a mostrar o preço do cadastro, que é o que o servidor cobra.
+  useEffect(() => {
+    if (!produtos.length || !carrinho.length) return
+    const atual = (i: ItemCarrinho) => produtos.find((x) => x.id === i.produto_id)
+    const desatualizados = carrinho.filter((i) => {
+      const p = atual(i)
+      return p && (p.preco_centavos !== i.preco_centavos || p.estoque !== i.estoque)
+    })
+    if (!desatualizados.length) return
+    setCarrinho((c) =>
+      c.map((i) => {
+        const p = atual(i)
+        return p ? { ...i, preco_centavos: p.preco_centavos, estoque: p.estoque } : i
+      })
+    )
+    const precos = desatualizados
+      .filter((i) => atual(i)!.preco_centavos !== i.preco_centavos)
+      .map((i) => `${i.nome}: ${formatarReais(atual(i)!.preco_centavos)}`)
+    if (precos.length) avisar(`Preço atualizado no carrinho — ${precos.join('; ')}`, 'info')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [produtos])
+
   useEffect(() => {
     if (!perfil) return
     rascunho = { usuarioId: perfil.id, carrinho, desconto, clienteId, observacao, pedidoId, assinaturaSalva }
@@ -144,7 +167,7 @@ export function Vender() {
 
     // Atualização ao vivo: preços/estoque alterados em outro computador
     const canal = sb()
-      .channel('pdv')
+      .channel(`pdv-${crypto.randomUUID()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'produtos' }, () => void carregarProdutos().catch(() => {}))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'caixas' }, () => void verificarCaixa().catch(() => {}))
       .subscribe()
@@ -260,6 +283,18 @@ export function Vender() {
     setPedidoId(Number(id))
     setAssinaturaSalva(assinatura)
     return Number(id)
+  }
+
+  /** Antes de cobrar: o servidor calcula o total pelo preço do cadastro; se diferir da tela, não cobra. */
+  const conferirTotal = async (id: number) => {
+    const [salvo] = await q<{ total_centavos: number }[]>(sb().from('vendas').select('total_centavos').eq('id', id))
+    if (salvo && Number(salvo.total_centavos) !== total) {
+      setAssinaturaSalva(null)
+      void carregarProdutos().catch(() => {})
+      throw new Error(
+        `O preço de algum produto mudou: o total agora é ${formatarReais(salvo.total_centavos)}. Confira o carrinho e receba de novo`
+      )
+    }
   }
 
   const guardarPedido = () =>
@@ -549,6 +584,7 @@ export function Vender() {
               let idPedido = pedidoId
               try {
                 idPedido = await comLimiteDeTempo(salvarPedido(), 15_000)
+                await comLimiteDeTempo(conferirTotal(idPedido), 15_000)
                 await comLimiteDeTempo(
                   rpc('finalizar_venda', { p_venda_id: idPedido, p_pagamentos: pagamentos, p_chave: chave }),
                   15_000
@@ -692,9 +728,14 @@ function ModalPagamento(props: {
     valorRef.current?.focus()
   }
 
+  const enviando = useRef(false)
   const confirmar = () => {
-    if (!pronto || ocupado) return
-    void executar(() => props.aoConfirmar(pagamentos, chave))
+    // a trava por ref vale já no mesmo instante; o estado 'ocupado' só depois do redesenho
+    if (!pronto || ocupado || enviando.current) return
+    enviando.current = true
+    void executar(() => props.aoConfirmar(pagamentos, chave)).finally(() => {
+      enviando.current = false
+    })
   }
 
   return (

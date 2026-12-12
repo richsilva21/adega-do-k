@@ -5,6 +5,20 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+### Corrigido
+- Preço alterado (neste ou em outro computador) com o produto já no carrinho: o carrinho continuava com o
+  preço antigo e o servidor cobrava o novo (falha "pagamento insuficiente" ou troco errado na tela). Agora o
+  carrinho acompanha o cadastro, avisa a mudança, e o total é conferido com o servidor antes de cobrar.
+- Esc com uma janela aberta sobre outra (ex.: cancelar venda no detalhe) fechava as duas.
+- Trava contra envio duplicado ao concluir a venda (Enter repetido), independente do redesenho da tela.
+- Usuário desativado pelo administrador continuava com a tela aberta; agora é desconectado em até 10 min, e
+  mudanças de perfil (ex.: operador → gerente) passam a valer sem sair e entrar.
+- Canais de atualização ao vivo com nome único por tela (evita conflito ao reabrir a tela).
+
+### Testes
+- Casos de borda no banco: mesmo produto em duas linhas, desconto de 100%, devoluções parciais somando o total,
+  cancelar após devolver, usuário desativado com venda offline pendente, pedido atravessando o fechamento do caixa.
+
 ## [0.4.2] - 2026-12-12
 
 ### Corrigido

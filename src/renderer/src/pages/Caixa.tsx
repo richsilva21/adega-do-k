@@ -59,7 +59,7 @@ export function Caixa() {
   useEffect(() => {
     if (!online) return
     const canal = sb()
-      .channel('tela-caixa')
+      .channel(`tela-caixa-${crypto.randomUUID()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'caixas' }, () => void recarregar())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vendas' }, () => void recarregar())
       .subscribe()
