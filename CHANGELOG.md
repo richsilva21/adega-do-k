@@ -5,6 +5,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+## [0.4.1] - 2026-12-12
+
 ### Corrigido
 - Trocar de tela no meio de uma venda (ex.: F8 para abrir o caixa) apagava o carrinho. Agora a venda em
   andamento é mantida até ser concluída ou limpa (por usuário, enquanto o programa estiver aberto).
