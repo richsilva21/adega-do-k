@@ -5,7 +5,7 @@
 | D1 | Projeto novo (`adega-caixa`) em vez de evoluir o sistema Python/SQLite | O anterior foi desenhado para uma máquina offline; o requisito agora é conta permanente acessível de várias máquinas, sem dados presos ao computador |
 | D2 | Supabase como backend | Auth, Postgres, Realtime e backups gerenciados sem manter servidor próprio; dependência externa documentada |
 | D3 | Regras de negócio em funções PL/pgSQL | Transação única por operação, regra vale para qualquer cliente, testável com Postgres real |
-| D4 | Online obrigatório na v0.1; a partir da v0.2, venda, suprimento e sangria sem internet; **depois da v0.4, também login, caixa, cancelamento, devolução e cadastros** | Fila local criptografada, idempotente pela chave da operação, enviada quando a conexão volta |
+| D4 | Online obrigatório na v0.1; a partir da v0.2, venda, suprimento e sangria sem internet; **a partir da v0.5, também login, caixa, cancelamento, devolução e cadastros** | Fila local criptografada, idempotente pela chave da operação, enviada quando a conexão volta |
 | D5 | Estoque não pode ficar negativo — **exceto por venda offline** | Venda offline já aconteceu fisicamente; recusá-la apagaria um fato. O saldo negativo é sinalizado para conferência |
 | D14 | Venda offline com conflito é aceita e marcada com divergências, não recusada | Recusar uma venda já paga faria o dinheiro sumir do controle; o gerente confere no relatório |
 | D15 | Com internet, fechar o caixa exige a fila daquele caixa vazia; sem internet, fecha com os valores do computador e o fechamento é enviado por último | Evita fechamento com vendas fora da conferência |

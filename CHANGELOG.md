@@ -5,7 +5,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
-> Aplicar a migração `20261212000001` no Supabase **antes** de publicar esta versão. Ela é compatível com a 0.4.x.
+## [0.5.0] - 2026-12-12
+
+> Requer a migração `20261212000001` no Supabase (aplicada em 2026-12-12, compatível com a 0.4.x).
 
 ### Adicionado
 - **Login sem internet**: quem já entrou com internet num computador pode entrar nele sem internet, por até 30 dias.
