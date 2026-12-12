@@ -1,11 +1,16 @@
 import { useState } from 'react'
 import { Printer } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
-import { q, rpc, sb } from '@/lib/supabase'
+import { q, sb } from '@/lib/supabase'
 import { formatarReais } from '@/lib/dinheiro'
 import { fimDoDiaUTC, formatarDataHora, hojeISO, inicioDoDiaUTC } from '@/lib/datas'
-import { useAuth } from '@/lib/auth'
-import { carregarVenda, imprimirVenda, STATUS_VENDA, type VendaCompleta } from '@/lib/vendas'
+import { useAuth, useServidor } from '@/lib/auth'
+import { comLimiteDeTempo } from '@/lib/conexao'
+import { carregarCaixa } from '@/lib/copia-local'
+import { ehErroDeRede, numeroDe, resolverId } from '@/lib/offline'
+import { filtrarVendas, projetarVendas, valorDevolucao, type VendaLocal } from '@/lib/projecao'
+import { imprimirVenda, obterVenda, STATUS_VENDA, vendasLocais, type VendaCompleta } from '@/lib/vendas'
+import { AVISO_NA_FILA, useRegistrar, useSincronizacao } from '@/components/Sincronizador'
 import { haVendaEmAndamento } from './Vender'
 import { FORMAS, NOME_FORMA, type Forma, type ResultadoVenda, type Venda } from '@/lib/tipos'
 import { Campo, Carregando, ConfirmarComMotivo, Falha, Modal, Vazio, useAcao, useAvisos, useDados } from '@/components/ui'
@@ -23,7 +28,10 @@ export function Pedidos() {
   const [numero, setNumero] = useState('')
   const [aberta, setAberta] = useState<number | null>(null)
 
-  const { dados, carregando, falha, recarregar } = useDados(async () => {
+  const { online, marcarOffline } = useServidor()
+  const { pendentes } = useSincronizacao()
+
+  const doServidor = async () => {
     let consulta = sb().from('vendas').select('*, clientes(nome)').order('id', { ascending: false }).limit(500)
     if (numero.trim()) {
       consulta = consulta.eq('id', Number(numero.replace(/\D/g, '')) || 0)
@@ -49,11 +57,38 @@ export function Pedidos() {
       ? await q<ResultadoVenda[]>(sb().from('vendas_resultado').select('*').in('venda_id', ids))
       : []
     return { vendas, resultados: new Map(resultados.map((r) => [Number(r.venda_id), r])) }
-  }, [status, de, ate, numero])
+  }
+
+  const { dados, carregando, falha, recarregar } = useDados(async () => {
+    const filtro = { status, de: inicioDoDiaUTC(de), ate: fimDoDiaUTC(ate), numero }
+    if (online) {
+      try {
+        const { vendas, resultados } = await comLimiteDeTempo(doServidor(), 20_000)
+        const base: VendaLocal[] = vendas.map(({ clientes, ...venda }) => ({
+          venda,
+          itens: [],
+          pagamentos: [],
+          devolucoes: [],
+          cliente: clientes?.nome ?? null,
+          operador: null
+        }))
+        // + o que este computador ainda não enviou
+        const lista = projetarVendas(base, await window.adega.fila.listar(), resolverId)
+        const servidor = new Set(vendas.map((v) => Number(v.id)))
+        const daqui = filtrarVendas(lista.filter((v) => !servidor.has(Number(v.venda.id))), filtro)
+        return { vendas: [...daqui, ...lista.filter((v) => servidor.has(Number(v.venda.id)))], resultados, local: false }
+      } catch (e) {
+        if (!ehErroDeRede(e)) throw e
+        marcarOffline()
+      }
+    }
+    return { vendas: filtrarVendas(await vendasLocais(), filtro), resultados: new Map<number, ResultadoVenda>(), local: true }
+  }, [status, de, ate, numero, online, pendentes])
 
   const vendas = dados?.vendas ?? null
   const resultados = [...(dados?.resultados.values() ?? [])]
-  const total = somar(resultados, 'total_centavos')
+  const finalizadas = (vendas ?? []).filter((v) => v.venda.status === 'finalizada')
+  const total = finalizadas.reduce((s, v) => s + Number(v.venda.total_centavos), 0)
 
   return (
     <>
@@ -79,6 +114,11 @@ export function Pedidos() {
           <input value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="ex.: 152" />
         </Campo>
       </div>
+      {dados?.local && (
+        <div className="faixa faixa-info">
+          Sem internet: mostrando os pedidos em aberto e as vendas dos últimos 7 dias guardados neste computador
+        </div>
+      )}
       {falha && <Falha texto={falha} tentar={recarregar} />}
       {carregando && !vendas ? (
         <Carregando />
@@ -98,13 +138,13 @@ export function Pedidos() {
               </tr>
             </thead>
             <tbody>
-              {(vendas ?? []).map((v) => {
+              {(vendas ?? []).map(({ venda: v, cliente, codigo }, n) => {
                 const r = dados?.resultados.get(Number(v.id))
                 return (
-                <tr key={v.id} className="clicavel" onClick={() => setAberta(v.id)}>
-                  <td>#{v.id}</td>
+                <tr key={v.id || `fila-${n}`} className="clicavel" onClick={() => setAberta(v.id)}>
+                  <td>{v.id > 0 ? `#${v.id}` : codigo}</td>
                   <td>{formatarDataHora(v.finalizada_em ?? v.criado_em)}</td>
-                  <td>{v.clientes?.nome ?? <span className="muted">Consumidor</span>}</td>
+                  <td>{cliente ?? <span className="muted">Consumidor</span>}</td>
                   <td>
                     <span className={`etiqueta ${STATUS_VENDA[v.status].classe}`}>{STATUS_VENDA[v.status].rotulo}</span>
                   </td>
@@ -123,11 +163,11 @@ export function Pedidos() {
             {!!vendas?.length && (
               <tfoot>
                 <tr>
-                  <td colSpan={4}>Finalizadas ({resultados.length})</td>
+                  <td colSpan={4}>Finalizadas ({finalizadas.length})</td>
                   <td className="num">{formatarReais(total)}</td>
-                  <td className="num">{formatarReais(somar(resultados, 'taxas_centavos'))}</td>
-                  <td className="num">{formatarReais(somar(resultados, 'liquido_centavos'))}</td>
-                  {gestor && <td className="num">{formatarReais(somar(resultados, 'lucro_centavos'))}</td>}
+                  <td className="num">{dados?.local ? '—' : formatarReais(somar(resultados, 'taxas_centavos'))}</td>
+                  <td className="num">{dados?.local ? '—' : formatarReais(somar(resultados, 'liquido_centavos'))}</td>
+                  {gestor && <td className="num">{dados?.local ? '—' : formatarReais(somar(resultados, 'lucro_centavos'))}</td>}
                 </tr>
               </tfoot>
             )}
@@ -135,7 +175,7 @@ export function Pedidos() {
           {!vendas?.length && <Vazio>Nenhuma venda no período</Vazio>}
         </div>
       )}
-      {aberta && (
+      {!!aberta && (
         <DetalheVenda
           id={aberta}
           aoFechar={() => setAberta(null)}
@@ -155,23 +195,27 @@ function DetalheVenda({ id, aoFechar, aoMudar }: { id: number; aoFechar(): void;
   const { ocupado, executar } = useAcao()
   const [cancelando, setCancelando] = useState(false)
   const [devolvendo, setDevolvendo] = useState(false)
-  const { dados, falha, recarregar } = useDados(() => carregarVenda(id), [id])
+  const registrar = useRegistrar()
+  const { online, marcarOffline } = useServidor()
+  const { pendentes } = useSincronizacao()
+  const { dados, falha, recarregar } = useDados(() => obterVenda(id), [id, online, pendentes])
 
   if (!dados) {
     return (
-      <Modal titulo={`Venda #${id}`} aoFechar={aoFechar}>
+      <Modal titulo={`Venda ${numeroDe(id)}`} aoFechar={aoFechar}>
         {falha ? <Falha texto={falha} tentar={recarregar} /> : <Carregando />}
       </Modal>
     )
   }
   const { venda: v, itens, pagamentos, devolucoes } = dados
+  const numero = v.id > 0 ? `#${v.id}` : (dados.codigo ?? '')
   const podeCancelar = v.status === 'aberta' || (v.status === 'finalizada' && pode('admin', 'gerente'))
   const podeDevolver =
     v.status === 'finalizada' && pode('admin', 'gerente') && itens.some((i) => i.quantidade > i.quantidade_devolvida)
 
   return (
     <Modal
-      titulo={`Venda #${v.id}`}
+      titulo={`Venda ${numero}`}
       aoFechar={aoFechar}
       largura={760}
       rodape={
@@ -182,7 +226,7 @@ function DetalheVenda({ id, aoFechar, aoMudar }: { id: number; aoFechar(): void;
               onClick={() => {
                 if (
                   haVendaEmAndamento() &&
-                  !window.confirm('Há uma venda em andamento na tela de venda. Substituir pelo pedido #' + v.id + '?')
+                  !window.confirm('Há uma venda em andamento na tela de venda. Substituir pelo pedido ' + numero + '?')
                 ) {
                   return
                 }
@@ -213,7 +257,7 @@ function DetalheVenda({ id, aoFechar, aoMudar }: { id: number; aoFechar(): void;
         <span className={`etiqueta ${STATUS_VENDA[v.status].classe}`}>{STATUS_VENDA[v.status].rotulo}</span>
         <span className="muted">Criada em {formatarDataHora(v.criado_em)}</span>
         {v.finalizada_em && <span className="muted">· Finalizada em {formatarDataHora(v.finalizada_em)}</span>}
-        {v.caixa_id && <span className="muted">· Caixa #{v.caixa_id}</span>}
+        {v.caixa_id && <span className="muted">· Caixa {numeroDe(v.caixa_id)}</span>}
       </div>
       <div className="muted">
         Cliente: {dados.cliente ?? 'Consumidor'} · Atendente: {dados.operador ?? '—'}
@@ -299,7 +343,7 @@ function DetalheVenda({ id, aoFechar, aoMudar }: { id: number; aoFechar(): void;
           <h3>Devoluções</h3>
           {devolucoes.map((d) => (
             <div key={d.id} className="muted">
-              #{d.id} · {formatarDataHora(d.criado_em)} · {formatarReais(d.valor_centavos)} em{' '}
+              {d.id > 0 ? `#${d.id}` : 'A enviar'} · {formatarDataHora(d.criado_em)} · {formatarReais(d.valor_centavos)} em{' '}
               {NOME_FORMA[d.forma_reembolso as Forma]} — {d.motivo}
             </div>
           ))}
@@ -308,7 +352,7 @@ function DetalheVenda({ id, aoFechar, aoMudar }: { id: number; aoFechar(): void;
 
       {cancelando && (
         <ConfirmarComMotivo
-          titulo={v.status === 'aberta' ? `Descartar pedido #${v.id}` : `Cancelar venda #${v.id}`}
+          titulo={v.status === 'aberta' ? `Descartar pedido ${numero}` : `Cancelar venda ${numero}`}
           texto={
             v.status === 'aberta'
               ? 'O pedido ficará registrado como cancelado.'
@@ -318,8 +362,30 @@ function DetalheVenda({ id, aoFechar, aoMudar }: { id: number; aoFechar(): void;
           perigo
           aoFechar={() => setCancelando(false)}
           aoConfirmar={async (motivo) => {
-            await rpc('cancelar_venda', { p_venda_id: v.id, p_motivo: motivo })
-            avisar(`Venda #${v.id} cancelada.`)
+            const r = await registrar(
+              'cancelamento',
+              {
+                vendaId: v.id,
+                motivo: motivo.trim(),
+                eraFinalizada: v.status === 'finalizada',
+                caixaId: v.caixa_id,
+                totalCentavos: Number(v.total_centavos),
+                trocoCentavos: Number(v.troco_centavos),
+                pagamentos: pagamentos.map((p) => ({ forma: p.forma, valor_centavos: Number(p.valor_centavos) })),
+                itens: itens.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade }))
+              },
+              {
+                conferir: async () => {
+                  if (v.status !== 'finalizada') return
+                  if (devolucoes.length) throw new Error('Venda com devolução registrada não pode ser cancelada.')
+                  const { resumo } = await carregarCaixa(marcarOffline)
+                  if (!resumo || resolverId(Number(resumo.caixa.id)) !== resolverId(Number(v.caixa_id))) {
+                    throw new Error('O caixa desta venda já foi fechado. Registre uma devolução.')
+                  }
+                }
+              }
+            )
+            avisar(r ? `Venda ${numero} cancelada.` : `Venda ${numero} cancelada. ${AVISO_NA_FILA}`)
             await recarregar()
             aoMudar()
           }}
@@ -343,21 +409,21 @@ function DetalheVenda({ id, aoFechar, aoMudar }: { id: number; aoFechar(): void;
 function ModalDevolucao({ dados, aoFechar, aoConcluir }: { dados: VendaCompleta; aoFechar(): void; aoConcluir(): void }) {
   const { avisar } = useAvisos()
   const { ocupado, executar } = useAcao()
+  const { marcarOffline } = useServidor()
+  const registrar = useRegistrar()
+  const [chave] = useState(() => crypto.randomUUID())
+  // quantidades pela posição do item na venda
   const [qtds, setQtds] = useState<Record<number, number>>({})
   const [retorna, setRetorna] = useState<Record<number, boolean>>({})
   const [forma, setForma] = useState<Forma>(dados.pagamentos[0]?.forma ?? 'dinheiro')
   const [motivo, setMotivo] = useState('')
   const v = dados.venda
-  const fator = Number(v.subtotal_centavos) ? Number(v.total_centavos) / Number(v.subtotal_centavos) : 0
-  const estimado = dados.itens.reduce(
-    (s, i) => s + Math.round((Number(i.total_centavos) * (qtds[i.id] ?? 0) * fator) / i.quantidade),
-    0
-  )
-  const selecionados = dados.itens.filter((i) => (qtds[i.id] ?? 0) > 0)
+  const estimado = valorDevolucao(dados, new Map(Object.entries(qtds).map(([n, q]) => [Number(n), q])))
+  const selecionados = dados.itens.map((i, indice) => ({ ...i, indice })).filter((i) => (qtds[i.indice] ?? 0) > 0)
 
   return (
     <Modal
-      titulo={`Devolução — venda #${v.id}`}
+      titulo={`Devolução — venda ${v.id > 0 ? `#${v.id}` : dados.codigo}`}
       aoFechar={aoFechar}
       largura={700}
       rodape={
@@ -370,17 +436,33 @@ function ModalDevolucao({ dados, aoFechar, aoConcluir }: { dados: VendaCompleta;
             disabled={ocupado || !selecionados.length || motivo.trim().length < 3}
             onClick={() =>
               executar(async () => {
-                await rpc('registrar_devolucao', {
-                  p_venda_id: v.id,
-                  p_itens: selecionados.map((i) => ({
-                    venda_item_id: i.id,
-                    quantidade: qtds[i.id],
-                    retorna_estoque: retorna[i.id] ?? true
-                  })),
-                  p_forma_reembolso: forma,
-                  p_motivo: motivo
-                })
-                avisar('Devolução registrada.')
+                const { resumo } = await carregarCaixa(marcarOffline)
+                if (!resumo) throw new Error('Abra o caixa para registrar o reembolso.')
+                const r = await registrar(
+                  'devolucao',
+                  {
+                    vendaId: v.id,
+                    caixaId: Number(resumo.caixa.id),
+                    itens: selecionados.map((i) => ({
+                      indice: i.indice,
+                      produto_id: i.produto_id,
+                      quantidade: qtds[i.indice],
+                      retornaEstoque: retorna[i.indice] ?? true
+                    })),
+                    forma,
+                    motivo: motivo.trim(),
+                    valorCentavos: estimado
+                  },
+                  {
+                    chave,
+                    conferir: async () => {
+                      if (forma === 'dinheiro' && estimado > Number(resumo.esperado.dinheiro)) {
+                        throw new Error('Não há dinheiro suficiente no caixa para este reembolso.')
+                      }
+                    }
+                  }
+                )
+                avisar(r ? 'Devolução registrada.' : `Devolução registrada. ${AVISO_NA_FILA}`)
                 aoConcluir()
               })
             }
@@ -401,7 +483,7 @@ function ModalDevolucao({ dados, aoFechar, aoConcluir }: { dados: VendaCompleta;
             </tr>
           </thead>
           <tbody>
-            {dados.itens.map((i) => {
+            {dados.itens.map((i, n) => {
               const disp = i.quantidade - i.quantidade_devolvida
               return (
                 <tr key={i.id}>
@@ -413,9 +495,9 @@ function ModalDevolucao({ dados, aoFechar, aoConcluir }: { dados: VendaCompleta;
                       min={0}
                       max={disp}
                       disabled={!disp}
-                      value={qtds[i.id] ?? 0}
+                      value={qtds[n] ?? 0}
                       onChange={(e) =>
-                        setQtds((q) => ({ ...q, [i.id]: Math.max(0, Math.min(disp, Math.floor(Number(e.target.value) || 0))) }))
+                        setQtds((q) => ({ ...q, [n]: Math.max(0, Math.min(disp, Math.floor(Number(e.target.value) || 0))) }))
                       }
                     />
                   </td>
@@ -423,10 +505,10 @@ function ModalDevolucao({ dados, aoFechar, aoConcluir }: { dados: VendaCompleta;
                     <label className="check">
                       <input
                         type="checkbox"
-                        checked={retorna[i.id] ?? true}
-                        onChange={(e) => setRetorna((r) => ({ ...r, [i.id]: e.target.checked }))}
+                        checked={retorna[n] ?? true}
+                        onChange={(e) => setRetorna((r) => ({ ...r, [n]: e.target.checked }))}
                       />
-                      {retorna[i.id] ?? true ? 'Sim' : 'Não (avariado)'}
+                      {retorna[n] ?? true ? 'Sim' : 'Não (avariado)'}
                     </label>
                   </td>
                 </tr>
@@ -446,7 +528,7 @@ function ModalDevolucao({ dados, aoFechar, aoConcluir }: { dados: VendaCompleta;
           </select>
         </Campo>
         <div className="indicador">
-          <span>Valor estimado do reembolso</span>
+          <span>Valor do reembolso</span>
           <strong>{formatarReais(estimado)}</strong>
         </div>
         <Campo rotulo="Motivo" largo>

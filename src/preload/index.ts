@@ -20,6 +20,17 @@ const api: AdegaApi = {
     atualizar: (id, mudancas) => ipcRenderer.invoke('fila:atualizar', id, mudancas),
     remover: (id) => ipcRenderer.invoke('fila:remover', id)
   },
+  acesso: {
+    registrar: (email, senha, perfil) => ipcRenderer.invoke('acesso:registrar', email, senha, perfil),
+    entrar: (email, senha) => ipcRenderer.invoke('acesso:entrar', email, senha),
+    usuarios: () => ipcRenderer.invoke('acesso:usuarios'),
+    atualizarPerfis: (perfis, confirmado) => ipcRenderer.invoke('acesso:perfis', perfis, confirmado),
+    esquecer: (id) => ipcRenderer.invoke('acesso:esquecer', id)
+  },
+  ids: {
+    listar: () => ipcRenderer.invoke('ids:listar'),
+    gravar: (local, definitivo) => ipcRenderer.invoke('ids:gravar', local, definitivo)
+  },
   cache: {
     obter: (chave) => ipcRenderer.invoke('cache:obter', chave),
     gravar: (chave, valor) => ipcRenderer.invoke('cache:gravar', chave, valor)

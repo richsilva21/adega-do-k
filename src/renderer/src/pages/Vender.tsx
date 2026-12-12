@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { buscarTodos, q, rpc, sb } from '@/lib/supabase'
+import { q, rpc, sb } from '@/lib/supabase'
 import { formatarReais, percentualDe } from '@/lib/dinheiro'
-import { imprimirVenda } from '@/lib/vendas'
-import { useAuth } from '@/lib/auth'
-import { comLimiteDeTempo, estaOnline, useConexao } from '@/lib/conexao'
+import { imprimirVenda, obterVenda } from '@/lib/vendas'
+import { useAuth, useServidor } from '@/lib/auth'
+import { comLimiteDeTempo } from '@/lib/conexao'
 import { configLoja } from '@/lib/configuracoes'
-import { htmlComprovanteVenda } from '@/lib/comprovante'
-import { CACHE, ehErroDeRede, enfileirarVenda, gravarCache, lerCache, type CaixaEmCache } from '@/lib/offline'
+import { carregarCadastro, carregarCaixa, incorporarVendaOnline } from '@/lib/copia-local'
+import { criarOperacao, ehErroDeRede, enfileirar, novoIdLocal, numeroDe, resolverId } from '@/lib/offline'
 import { useSincronizacao } from '@/components/Sincronizador'
 import type { DadosVendaOffline } from '../../../shared/tipos-ipc'
-import { FORMAS, NOME_FORMA, type Forma, type Pagamento, type Pessoa, type Produto, type Venda, type VendaItem } from '@/lib/tipos'
+import { FORMAS, NOME_FORMA, type Forma, type Pagamento, type Pessoa, type Produto } from '@/lib/tipos'
 import { CampoDinheiro, Campo, Modal, useAcao, useAvisos } from '@/components/ui'
 import { Filete } from '@/components/Marca'
 import { Minus, Plus, Printer, Search, Trash2, X } from 'lucide-react'
@@ -57,7 +57,7 @@ export function Vender() {
   const [params, setParams] = useSearchParams()
   const [produtos, setProdutos] = useState<Produto[]>([])
   const [clientes, setClientes] = useState<Pessoa[]>([])
-  const [caixa, setCaixa] = useState<CaixaEmCache | null | undefined>(undefined)
+  const [caixa, setCaixa] = useState<{ id: number } | null | undefined>(undefined)
   const [busca, setBusca] = useState('')
   const [selecionado, setSelecionado] = useState(0)
   const [carrinho, setCarrinho] = useState<ItemCarrinho[]>(inicial?.carrinho ?? [])
@@ -68,15 +68,22 @@ export function Vender() {
   const [assinaturaSalva, setAssinaturaSalva] = useState<string | null>(inicial?.assinaturaSalva ?? null)
   const [pagando, setPagando] = useState(false)
   const [concluida, setConcluida] = useState<{
-    id: number | null
+    id: number
     troco: number
-    offline?: { chave: string; dados: DadosVendaOffline; criadaEm: string }
   } | null>(null)
   const buscaRef = useRef<HTMLInputElement>(null)
   const { ocupado, executar } = useAcao()
-  const { online, marcarOffline } = useConexao()
-  const { filaDisponivel } = useSincronizacao()
+  const { online, marcarOffline } = useServidor()
+  const { filaDisponivel, pendentes } = useSincronizacao()
   const caixaAberto = !!caixa
+
+  // Produto/cliente cadastrado sem internet que acabou de receber o id definitivo.
+  useEffect(() => {
+    setCarrinho((c) =>
+      c.some((i) => resolverId(i.produto_id) !== i.produto_id) ? c.map((i) => ({ ...i, produto_id: resolverId(i.produto_id) })) : c
+    )
+    setClienteId((c) => (c === null ? c : resolverId(c)))
+  }, [pendentes])
 
   // Preço alterado (neste ou em outro computador) com o produto já no carrinho:
   // o carrinho passa a mostrar o preço do cadastro, que é o que o servidor cobra.
@@ -109,57 +116,17 @@ export function Vender() {
   // ----------------------------------------------------------- dados
   // Online: busca no servidor e atualiza a cópia local. Sem internet: usa a cópia local.
   const carregarProdutos = useCallback(async () => {
-    if (!estaOnline()) {
-      setProdutos((await lerCache<Produto[]>(CACHE.produtos)) ?? [])
-      return
-    }
-    try {
-      const lista = await buscarTodos<Produto>((de, ate) =>
-        sb().from('produtos').select('*').eq('ativo', true).order('nome').range(de, ate)
-      )
-      setProdutos(lista)
-      await gravarCache(CACHE.produtos, lista)
-    } catch (e) {
-      if (!ehErroDeRede(e)) throw e
-      marcarOffline()
-      setProdutos((await lerCache<Produto[]>(CACHE.produtos)) ?? [])
-    }
+    setProdutos((await carregarCadastro('produtos', marcarOffline)).filter((p) => p.ativo))
   }, [marcarOffline])
 
   const carregarClientes = useCallback(async () => {
-    if (!estaOnline()) {
-      setClientes((await lerCache<Pessoa[]>(CACHE.clientes)) ?? [])
-      return
-    }
-    try {
-      const lista = await buscarTodos<Pessoa>((de, ate) =>
-        sb().from('clientes').select('*').eq('ativo', true).order('nome').range(de, ate)
-      )
-      setClientes(lista)
-      await gravarCache(CACHE.clientes, lista)
-    } catch (e) {
-      if (!ehErroDeRede(e)) throw e
-      setClientes((await lerCache<Pessoa[]>(CACHE.clientes)) ?? [])
-    }
-  }, [])
+    setClientes((await carregarCadastro('clientes', marcarOffline)).filter((c) => c.ativo))
+  }, [marcarOffline])
 
   const verificarCaixa = useCallback(async () => {
-    if (!estaOnline()) {
-      setCaixa(await lerCache<CaixaEmCache>(CACHE.caixa))
-      return
-    }
-    try {
-      const r = await q<{ id: number; aberto_em: string }[]>(
-        sb().from('caixas').select('id, aberto_em').eq('status', 'aberto')
-      )
-      const c = r[0] ? { id: Number(r[0].id), aberto_em: r[0].aberto_em, confirmadoEm: new Date().toISOString() } : null
-      setCaixa(c)
-      await gravarCache(CACHE.caixa, c)
-    } catch (e) {
-      if (!ehErroDeRede(e)) throw e
-      setCaixa(await lerCache<CaixaEmCache>(CACHE.caixa))
-    }
-  }, [])
+    const { resumo } = await carregarCaixa(marcarOffline)
+    setCaixa(resumo && { id: Number(resumo.caixa.id) })
+  }, [marcarOffline])
 
   useEffect(() => {
     Promise.all([carregarProdutos(), verificarCaixa(), carregarClientes(), configLoja().catch(() => null)]).catch(erro)
@@ -176,15 +143,21 @@ export function Vender() {
     }
   }, [carregarProdutos, verificarCaixa, carregarClientes, erro, online])
 
+  // A fila mudou (venda guardada ou enviada): estoque, caixa e clientes deste computador mudam junto.
+  const filaInicial = useRef(pendentes)
+  useEffect(() => {
+    if (pendentes === filaInicial.current) return
+    Promise.all([carregarProdutos(), verificarCaixa(), carregarClientes()]).catch(() => undefined)
+  }, [pendentes, carregarProdutos, verificarCaixa, carregarClientes])
+
   // Edição de pedido em aberto vindo da tela Pedidos (?pedido=ID)
   useEffect(() => {
     const id = Number(params.get('pedido'))
     if (!id) return
     executar(async () => {
-      const venda = await q<Venda>(sb().from('vendas').select('*').eq('id', id).single())
+      const { venda, itens } = await obterVenda(id)
       if (venda.status !== 'aberta') throw new Error('Este pedido não está mais em aberto.')
-      const itens = await q<VendaItem[]>(sb().from('venda_itens').select('*').eq('venda_id', id).order('id'))
-      const prods = await q<Produto[]>(sb().from('produtos').select('*').in('id', itens.map((i) => i.produto_id)))
+      const prods = await carregarCadastro('produtos', marcarOffline)
       setCarrinho(
         itens.map((i) => {
           const p = prods.find((x) => x.id === i.produto_id)
@@ -270,9 +243,13 @@ export function Vender() {
     buscaRef.current?.focus()
   }
 
+  /** Usa produto ou cliente cujo cadastro ainda não chegou ao servidor. */
+  const temIdProvisorio = [clienteId ?? 0, ...carrinho.map((i) => i.produto_id)].some((i) => resolverId(i) < 0)
+
   /** Grava (cria/atualiza) o pedido no servidor; só regrava se algo mudou. */
   const salvarPedido = async (): Promise<number> => {
     if (pedidoId && assinaturaSalva === assinatura) return pedidoId
+    if (temIdProvisorio) throw new Error('Há um cadastro feito sem internet ainda não enviado. Aguarde o envio e tente de novo.')
     const id = await rpc<number>('salvar_pedido', {
       p_venda_id: pedidoId,
       p_itens: carrinho.map((i) => ({ produto_id: i.produto_id, quantidade: i.quantidade })),
@@ -314,7 +291,7 @@ export function Vender() {
       } else if (e.key === 'F4' && carrinho.length) {
         e.preventDefault()
         if (caixaAberto) setPagando(true)
-        else avisar(online ? 'Abra o caixa antes de receber' : 'Sem caixa aberto conhecido neste computador', 'erro')
+        else avisar('Abra o caixa antes de receber', 'erro')
       } else if (e.key === 'F6' && carrinho.length && online) {
         e.preventDefault()
         void guardarPedido()
@@ -329,7 +306,7 @@ export function Vender() {
       <section className="pdv-esq">
         <div className="topo">
           <h1>Vender</h1>
-          {pedidoId && <span className="etiqueta etiqueta-info">Pedido #{pedidoId}</span>}
+          {pedidoId && <span className="etiqueta etiqueta-info">Pedido {numeroDe(pedidoId)}</span>}
           <span className="espaco" />
           <div className="dica-atalhos">
             <span>
@@ -346,14 +323,10 @@ export function Vender() {
             </span>
           </div>
         </div>
-        {caixa === null && online && (
+        {caixa === null && (
           <div className="faixa faixa-info">
-            Nenhum caixa aberto. Dá para montar e salvar pedidos; para receber, <Link to="/caixa">abra o caixa</Link>
-          </div>
-        )}
-        {caixa === null && !online && (
-          <div className="faixa faixa-alerta">
-            Sem internet e sem caixa aberto conhecido neste computador: não é possível receber até a conexão voltar
+            Nenhum caixa aberto. {online && 'Dá para montar e salvar pedidos. '}Para receber,{' '}
+            <Link to="/caixa">abra o caixa</Link>
           </div>
         )}
         <div className="busca">
@@ -538,8 +511,26 @@ export function Vender() {
 
             // Grava a venda na fila local. A chave é a mesma da tentativa online: se o
             // servidor chegou a registrar a venda, o envio posterior não a duplica.
+            const montarVenda = (idPedido: number | null): DadosVendaOffline => ({
+              caixaId: caixa!.id,
+              pedidoId: idPedido,
+              itens: carrinho.map((i) => ({
+                produto_id: i.produto_id,
+                descricao: i.nome,
+                quantidade: i.quantidade,
+                preco_unitario_centavos: i.preco_centavos
+              })),
+              descontoCentavos: descontoValido,
+              pagamentos,
+              clienteId,
+              clienteNome: clientes.find((c) => c.id === clienteId)?.nome ?? null,
+              observacao: observacao || null,
+              subtotalCentavos: subtotal,
+              totalCentavos: total,
+              trocoCentavos: pago - total
+            })
             const registrarOffline = async (idPedido: number | null) => {
-              if (!caixa) throw new Error('Sem internet e sem caixa aberto conhecido neste computador.')
+              if (!caixa) throw new Error('Abra o caixa antes de receber.')
               if (!filaDisponivel) {
                 throw new Error('A criptografia do Windows não está disponível; não é possível guardar a venda offline.')
               }
@@ -549,36 +540,12 @@ export function Vender() {
                   throw new Error(`Desconto acima de ${loja.desconto_maximo_operador_pct}% exige um gerente.`)
                 }
               }
-              const dados: DadosVendaOffline = {
-                caixaId: caixa.id,
-                pedidoId: idPedido,
-                itens: carrinho.map((i) => ({
-                  produto_id: i.produto_id,
-                  descricao: i.nome,
-                  quantidade: i.quantidade,
-                  preco_unitario_centavos: i.preco_centavos
-                })),
-                descontoCentavos: descontoValido,
-                pagamentos,
-                clienteId,
-                clienteNome: clientes.find((c) => c.id === clienteId)?.nome ?? null,
-                observacao: observacao || null,
-                subtotalCentavos: subtotal,
-                totalCentavos: total,
-                trocoCentavos: pago - total
-              }
-              const op = await enfileirarVenda({ id: chave, perfil: perfil!, dados })
-              // estoque estimado na cópia local, até a sincronização
-              const atualizados = produtos.map((p) => {
-                const it = carrinho.find((i) => i.produto_id === p.id)
-                return it ? { ...p, estoque: p.estoque - it.quantidade } : p
-              })
-              setProdutos(atualizados)
-              await gravarCache(CACHE.produtos, atualizados)
-              setConcluida({ id: null, troco: pago - total, offline: { chave, dados, criadaEm: op.criadaEm } })
+              const vendaLocalId = novoIdLocal()
+              await enfileirar(criarOperacao('venda', perfil!, { ...montarVenda(idPedido), vendaLocalId }, chave))
+              setConcluida({ id: vendaLocalId, troco: pago - total })
             }
 
-            if (!online) {
+            if (!online || !caixa || resolverId(caixa.id) < 0 || temIdProvisorio) {
               await registrarOffline(pedidoId)
             } else {
               let idPedido = pedidoId
@@ -590,6 +557,8 @@ export function Vender() {
                   15_000
                 )
                 setConcluida({ id: idPedido, troco: pago - total })
+                const feita = criarOperacao('venda', perfil!, { ...montarVenda(idPedido), vendaLocalId: idPedido }, chave)
+                void incorporarVendaOnline(feita).catch(() => undefined)
                 void carregarProdutos().catch(() => {})
               } catch (e) {
                 if (!ehErroDeRede(e)) throw e
@@ -605,7 +574,7 @@ export function Vender() {
 
       {concluida && (
         <Modal
-          titulo={concluida.id ? `Venda #${concluida.id} concluída` : 'Venda registrada sem internet'}
+          titulo={concluida.id > 0 ? `Venda #${concluida.id} concluída` : 'Venda registrada neste computador'}
           aoFechar={() => {
             setConcluida(null)
             buscaRef.current?.focus()
@@ -615,49 +584,7 @@ export function Vender() {
               <button
                 className="btn"
                 onClick={() =>
-                  executar(async () => {
-                    if (concluida.id) return imprimirVenda(concluida.id)
-                    const o = concluida.offline!
-                    const loja = await configLoja()
-                    const r = await window.adega.imprimir(
-                      htmlComprovanteVenda({
-                        estabelecimento: loja.nome_estabelecimento,
-                        rodape: loja.rodape_comprovante,
-                        identificacao: `OFFLINE ${o.chave.slice(0, 8).toUpperCase()}`,
-                        venda: {
-                          id: 0,
-                          status: 'finalizada',
-                          cliente_id: o.dados.clienteId,
-                          caixa_id: o.dados.caixaId,
-                          subtotal_centavos: o.dados.subtotalCentavos,
-                          desconto_centavos: o.dados.descontoCentavos,
-                          total_centavos: o.dados.totalCentavos,
-                          troco_centavos: o.dados.trocoCentavos,
-                          observacao: o.dados.observacao,
-                          criado_por: perfil?.id ?? '',
-                          criado_em: o.criadaEm,
-                          finalizada_em: o.criadaEm,
-                          cancelada_em: null,
-                          motivo_cancelamento: null
-                        },
-                        itens: o.dados.itens.map((i, n) => ({
-                          id: n,
-                          venda_id: 0,
-                          produto_id: i.produto_id,
-                          descricao: i.descricao,
-                          quantidade: i.quantidade,
-                          preco_unitario_centavos: i.preco_unitario_centavos,
-                          desconto_centavos: 0,
-                          total_centavos: i.quantidade * i.preco_unitario_centavos,
-                          quantidade_devolvida: 0
-                        })),
-                        pagamentos: o.dados.pagamentos,
-                        cliente: o.dados.clienteNome,
-                        operador: perfil?.nome
-                      })
-                    )
-                    if (!r.ok && r.erro !== 'Impressão cancelada.') throw new Error(`Falha ao imprimir: ${r.erro}`)
-                  })
+                  executar(() => imprimirVenda(concluida.id))
                 }
                 disabled={ocupado}
               >
@@ -685,10 +612,9 @@ export function Vender() {
           ) : (
             <p>Pagamento registrado.</p>
           )}
-          {concluida.offline && (
-            <div className="faixa faixa-alerta">
-              Sem internet: a venda foi salva neste computador e será enviada automaticamente quando a conexão voltar.
-              Ela recebe o número definitivo no envio.
+          {concluida.id < 0 && (
+            <div className="faixa faixa-info">
+              A venda será enviada automaticamente quando a conexão voltar e recebe o número definitivo no envio
             </div>
           )}
         </Modal>

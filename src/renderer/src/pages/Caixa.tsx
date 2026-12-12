@@ -8,50 +8,25 @@ import { configLoja } from '@/lib/configuracoes'
 import { htmlFechamentoCaixa } from '@/lib/comprovante'
 import { FORMAS, NOME_FORMA, type Forma, type ResumoCaixa } from '@/lib/tipos'
 import { Campo, CampoDinheiro, Carregando, Falha, Modal, useAcao, useAvisos, useDados } from '@/components/ui'
-import { useAuth } from '@/lib/auth'
-import { comLimiteDeTempo, estaOnline, useConexao } from '@/lib/conexao'
-import { useSincronizacao } from '@/components/Sincronizador'
-import { CACHE, ehErroDeRede, enfileirarMovimentoCaixa, gravarCache, lerCache } from '@/lib/offline'
+import { useAuth, useServidor } from '@/lib/auth'
+import { comLimiteDeTempo } from '@/lib/conexao'
+import { AVISO_NA_FILA, useRegistrar, useSincronizacao } from '@/components/Sincronizador'
+import { carregarCaixa } from '@/lib/copia-local'
+import { criarOperacao, ehErroDeRede, enfileirar, novoIdLocal, numeroDe, resolverId } from '@/lib/offline'
+import { conferenciaLocal } from '@/lib/projecao'
 import type { OperacaoOffline } from '../../../shared/tipos-ipc'
 
-/** Variação de dinheiro na gaveta causada por operações offline ainda não enviadas. */
-function dinheiroPendente(pendentes: OperacaoOffline[], caixaId: number): number {
-  return pendentes
-    .filter((p) => p.dados.caixaId === caixaId)
-    .reduce((s, p) => {
-      if (p.tipo === 'venda') {
-        const din = p.dados.pagamentos.filter((x) => x.forma === 'dinheiro').reduce((a, x) => a + x.valor_centavos, 0)
-        return s + din - p.dados.trocoCentavos
-      }
-      return s + (p.dados.tipo === 'suprimento' ? p.dados.valorCentavos : -p.dados.valorCentavos)
-    }, 0)
+/** A operação ainda não enviada passou por este caixa? */
+function doCaixa(op: OperacaoOffline, caixaId: number): boolean {
+  const id = 'caixaId' in op.dados ? op.dados.caixaId : 'caixaLocalId' in op.dados ? op.dados.caixaLocalId : null
+  return id !== null && resolverId(id) === resolverId(caixaId)
 }
 
 export function Caixa() {
-  const { online, marcarOffline } = useConexao()
+  const { online, marcarOffline } = useServidor()
   const { pendentes } = useSincronizacao()
-  const { dados, carregando, falha, recarregar } = useDados(async () => {
-    const daCopiaLocal = async () => {
-      const c = await lerCache<{ resumo: ResumoCaixa; em: string }>(CACHE.resumoCaixa)
-      return { resumo: c?.resumo ?? null, salvoEm: c?.em ?? '' }
-    }
-    if (!estaOnline()) return daCopiaLocal()
-    try {
-      const r = await rpc<ResumoCaixa | null>('resumo_caixa', { p_caixa_id: null })
-      await gravarCache(CACHE.resumoCaixa, r ? { resumo: r, em: new Date().toISOString() } : null)
-      await gravarCache(
-        CACHE.caixa,
-        r ? { id: Number(r.caixa.id), aberto_em: r.caixa.aberto_em, confirmadoEm: new Date().toISOString() } : null
-      )
-      return { resumo: r, salvoEm: null as string | null }
-    } catch (e) {
-      if (!ehErroDeRede(e)) throw e
-      marcarOffline()
-      return daCopiaLocal()
-    }
-  }, [online])
+  const { dados, carregando, falha, recarregar } = useDados(() => carregarCaixa(marcarOffline), [online, pendentes])
   const resumo = dados?.resumo ?? null
-  const deCopiaLocal = !!dados && dados.salvoEm !== null
   const [mov, setMov] = useState<'suprimento' | 'sangria' | null>(null)
   const [fechando, setFechando] = useState(false)
   const [resultado, setResultado] = useState<ResumoCaixa | null>(null)
@@ -74,20 +49,20 @@ export function Caixa() {
   if (!resumo) {
     return (
       <>
-        <AbrirCaixa aoAbrir={recarregar} online={online && !deCopiaLocal} />
+        <AbrirCaixa aoAbrir={recarregar} online={online} />
         {resultado && <ResultadoFechamento r={resultado} aoFechar={() => setResultado(null)} />}
       </>
     )
   }
 
   const c = resumo.caixa
-  const pendentesDoCaixa = pendentes.filter((p) => p.dados.caixaId === Number(c.id)).length
-  const ajusteOffline = dinheiroPendente(pendentes, Number(c.id))
-  const podeFechar = online && !deCopiaLocal && pendentesDoCaixa === 0
+  const pendentesDoCaixa = pendentes.filter((p) => doCaixa(p, Number(c.id))).length
+  // com internet, a conferência espera o envio (segundos); sem ela, fecha com os valores deste computador
+  const podeFechar = !online || pendentesDoCaixa === 0
   return (
     <>
       <div className="topo">
-        <h1>Caixa #{c.id}</h1>
+        <h1>Caixa {numeroDe(c.id)}</h1>
         <span className="etiqueta etiqueta-ok">Aberto</span>
         <span className="muted">
           desde {formatarDataHora(c.aberto_em)} por {c.aberto_por_nome}
@@ -104,30 +79,21 @@ export function Caixa() {
         <button
           className="btn btn-primario"
           disabled={!podeFechar}
-          title={
-            pendentesDoCaixa
-              ? 'Envie as operações feitas sem internet antes de fechar'
-              : podeFechar
-                ? ''
-                : 'Fechar o caixa precisa de internet'
-          }
+          title={podeFechar ? '' : 'Há operações deste caixa sendo enviadas ou recusadas. Veja as pendências'}
           onClick={() => setFechando(true)}
         >
           Fechar caixa
         </button>
       </div>
-      {deCopiaLocal && (
-        <div className="faixa faixa-alerta">
-          Sem internet: mostrando a última cópia deste caixa guardada no computador
-          {dados?.salvoEm ? ` (${formatarDataHora(dados.salvoEm)})` : ''}. Operações feitas sem internet ainda não
-          aparecem nos valores abaixo.
+      {!online && dados?.copiaDe && (
+        <div className="faixa faixa-info">
+          Valores deste computador. Vendas feitas em outros computadores depois de {formatarDataHora(dados.copiaDe)} não
+          aparecem aqui
         </div>
       )}
       {pendentesDoCaixa > 0 && (
         <div className="faixa faixa-info">
-          {pendentesDoCaixa} operação(ões) deste caixa aguardando envio
-          {ajusteOffline ? ` (efeito estimado no dinheiro da gaveta: ${formatarReais(ajusteOffline)})` : ''}. O caixa só
-          pode ser fechado depois do envio.
+          Os valores já incluem {pendentesDoCaixa} operação(ões) deste caixa que ainda não foram enviadas
         </div>
       )}
 
@@ -208,7 +174,7 @@ export function Caixa() {
         <MovimentoCaixa
           tipo={mov}
           caixaId={Number(c.id)}
-          dinheiroEstimado={resumo.esperado.dinheiro + ajusteOffline}
+          dinheiroEstimado={Number(resumo.esperado.dinheiro)}
           aoFechar={() => setMov(null)}
           aoSalvar={() => {
             setMov(null)
@@ -218,7 +184,7 @@ export function Caixa() {
       )}
       {fechando && (
         <FecharCaixa
-          caixaId={c.id}
+          resumo={resumo}
           aoFechar={() => setFechando(false)}
           aoConcluir={(r) => {
             setFechando(false)
@@ -237,13 +203,17 @@ function AbrirCaixa({ aoAbrir, online }: { aoAbrir(): void; online: boolean }) {
   const [obs, setObs] = useState('')
   const { ocupado, executar } = useAcao()
   const { avisar } = useAvisos()
+  const registrar = useRegistrar()
+  const [chave] = useState(() => crypto.randomUUID())
   return (
     <div className="centro">
       <div className="cartao login">
         <h1>Abrir caixa</h1>
         <p className="muted">Conte o dinheiro de troco na gaveta e informe o valor inicial.</p>
         {!online && (
-          <div className="faixa faixa-alerta">Sem internet: abrir o caixa precisa de conexão com o servidor.</div>
+          <div className="faixa faixa-info">
+            Sem internet. Se outro computador já tiver aberto o caixa da loja, as vendas daqui entram nele no envio
+          </div>
         )}
         <Campo rotulo="Valor inicial (troco)">
           <CampoDinheiro autoFocus valor={valor} aoMudar={setValor} />
@@ -253,11 +223,15 @@ function AbrirCaixa({ aoAbrir, online }: { aoAbrir(): void; online: boolean }) {
         </Campo>
         <button
           className="btn btn-primario btn-grande"
-          disabled={ocupado || valor === null || valor < 0 || !online}
+          disabled={ocupado || valor === null || valor < 0}
           onClick={() =>
             executar(async () => {
-              await rpc('abrir_caixa', { p_valor_inicial_centavos: valor, p_observacao: obs || null })
-              avisar('Caixa aberto.')
+              const r = await registrar(
+                'abertura_caixa',
+                { caixaLocalId: novoIdLocal(), valorInicialCentavos: valor!, observacao: obs || null },
+                { chave }
+              )
+              avisar(r ? 'Caixa aberto.' : `Caixa aberto. ${AVISO_NA_FILA}`)
               aoAbrir()
             })
           }
@@ -282,7 +256,7 @@ function MovimentoCaixa(props: {
   const [chave] = useState(() => crypto.randomUUID())
   const { ocupado, executar } = useAcao()
   const { avisar } = useAvisos()
-  const { online, marcarOffline } = useConexao()
+  const { online, marcarOffline } = useServidor()
   const { perfil } = useAuth()
   const { filaDisponivel } = useSincronizacao()
 
@@ -291,12 +265,15 @@ function MovimentoCaixa(props: {
     if (props.tipo === 'sangria' && (valor ?? 0) > props.dinheiroEstimado) {
       throw new Error(`Sangria maior que o dinheiro estimado na gaveta (${formatarReais(props.dinheiroEstimado)}).`)
     }
-    await enfileirarMovimentoCaixa({
-      id: chave,
-      perfil: perfil!,
-      dados: { caixaId: props.caixaId, tipo: props.tipo, valorCentavos: valor!, motivo: motivo.trim() }
-    })
-    avisar('Sem internet: movimento salvo neste computador e será enviado quando a conexão voltar.', 'info')
+    await enfileirar(
+      criarOperacao(
+        'movimento_caixa',
+        perfil!,
+        { caixaId: props.caixaId, tipo: props.tipo, valorCentavos: valor!, motivo: motivo.trim() },
+        chave
+      )
+    )
+    avisar(AVISO_NA_FILA, 'info')
     props.aoSalvar()
   }
   const titulo = props.tipo === 'suprimento' ? 'Suprimento (entrada de dinheiro)' : 'Sangria (retirada de dinheiro)'
@@ -314,7 +291,7 @@ function MovimentoCaixa(props: {
             disabled={ocupado || !valor || valor <= 0 || motivo.trim().length < 3}
             onClick={() =>
               executar(async () => {
-                if (!online) return registrarOffline()
+                if (!online || resolverId(props.caixaId) < 0) return registrarOffline()
                 try {
                   await comLimiteDeTempo(
                     rpc('movimentar_caixa', {
@@ -355,11 +332,15 @@ function MovimentoCaixa(props: {
   )
 }
 
-function FecharCaixa(props: { caixaId: number; aoFechar(): void; aoConcluir(r: ResumoCaixa): void }) {
+function FecharCaixa(props: { resumo: ResumoCaixa; aoFechar(): void; aoConcluir(r: ResumoCaixa): void }) {
   const [contados, setContados] = useState<Record<Forma, number | null>>({ dinheiro: null, debito: null, credito: null, pix: null })
   const [obs, setObs] = useState('')
   const [confirmar, setConfirmar] = useState(false)
   const { ocupado, executar } = useAcao()
+  const { avisar } = useAvisos()
+  const { perfil } = useAuth()
+  const registrar = useRegistrar()
+  const [chave] = useState(() => crypto.randomUUID())
   const completo = FORMAS.every((f) => contados[f] !== null && (contados[f] ?? 0) >= 0)
 
   return (
@@ -381,12 +362,23 @@ function FecharCaixa(props: { caixaId: number; aoFechar(): void; aoConcluir(r: R
               disabled={ocupado}
               onClick={() =>
                 executar(async () => {
-                  const r = await rpc<ResumoCaixa>('fechar_caixa', {
-                    p_caixa_id: props.caixaId,
-                    p_contados: contados,
-                    p_observacao: obs || null
+                  const caixaId = Number(props.resumo.caixa.id)
+                  const valores = contados as Record<Forma, number>
+                  const daqui = conferenciaLocal(props.resumo, valores, {
+                    nome: perfil!.nome,
+                    em: new Date().toISOString(),
+                    observacao: obs || null
                   })
-                  props.aoConcluir(r)
+                  const r = await registrar('fechamento_caixa', { caixaId, contados: valores, observacao: obs || null }, { chave })
+                  if (!r) avisar(`Caixa fechado. ${AVISO_NA_FILA}`, 'info')
+                  // o fechamento já valeu: se a internet cair agora, mostra a conta feita aqui
+                  props.aoConcluir(
+                    r
+                      ? await comLimiteDeTempo(rpc<ResumoCaixa>('resumo_caixa', { p_caixa_id: resolverId(caixaId) }), 10_000).catch(
+                          () => daqui
+                        )
+                      : daqui
+                  )
                 })
               }
             >
@@ -425,7 +417,7 @@ function ResultadoFechamento({ r, aoFechar }: { r: ResumoCaixa; aoFechar(): void
   const total = r.conferencia.reduce((s, c) => s + Number(c.diferenca_centavos), 0)
   return (
     <Modal
-      titulo={`Caixa #${r.caixa.id} fechado`}
+      titulo={`Caixa ${numeroDe(r.caixa.id)} fechado`}
       aoFechar={aoFechar}
       rodape={
         <>

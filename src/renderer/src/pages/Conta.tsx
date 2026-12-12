@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { sb, loginParaEmail, q } from '@/lib/supabase'
-import { useAuth } from '@/lib/auth'
+import { useAuth, useServidor } from '@/lib/auth'
 import { configLoja, salvarConfigLoja } from '@/lib/configuracoes'
 import { NOME_FORMA, NOME_PAPEL, type Forma } from '@/lib/tipos'
 import { Campo, CampoDinheiro, useAcao, useAvisos } from '@/components/ui'
@@ -9,6 +9,7 @@ import type { EstadoAtualizacao } from '../../../shared/tipos-ipc'
 
 export function Conta() {
   const { perfil, pode } = useAuth()
+  const { online } = useServidor()
   const [versao, setVersao] = useState('')
   const [atualizacao, setAtualizacao] = useState<EstadoAtualizacao | null>(null)
 
@@ -36,9 +37,15 @@ export function Conta() {
           <strong>{perfil && NOME_PAPEL[perfil.papel]}</strong>
         </div>
       </div>
-      <TrocarSenha />
-      {pode('admin') && <TaxasMaquininha />}
-      {pode('admin') && <DadosLoja />}
+      {online ? (
+        <>
+          <TrocarSenha />
+          {pode('admin') && <TaxasMaquininha />}
+          {pode('admin') && <DadosLoja />}
+        </>
+      ) : (
+        <div className="faixa faixa-alerta">Trocar a senha e as configurações da loja precisa de internet</div>
+      )}
       <div className="cartao">
         <h3>Aplicativo</h3>
         <p>Versão instalada: {versao}</p>
@@ -107,6 +114,9 @@ function TrocarSenha() {
             if (e1) throw new Error('Senha atual incorreta.')
             const { error } = await sb().auth.updateUser({ password: nova })
             if (error) throw error
+            // a senha nova passa a valer também para entrar sem internet
+            const email = loginParaEmail(perfil!.login)
+            await window.adega.acesso.registrar(email, nova, perfil!).catch(() => window.adega.acesso.esquecer(email).catch(() => undefined))
             setAtual('')
             setNova('')
             setConfirma('')

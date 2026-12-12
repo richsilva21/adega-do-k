@@ -1,7 +1,7 @@
 import { Component, useEffect, useState, type ReactNode } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { carregarConfig, iniciarCliente } from './lib/supabase'
-import { ProvedorAuth, useAuth } from './lib/auth'
+import { ProvedorAuth, useAuth, useServidor } from './lib/auth'
 import { ProvedorConexao } from './lib/conexao'
 import { ProvedorSincronizacao } from './components/Sincronizador'
 import { ProvedorAvisos } from './components/ui'
@@ -17,6 +17,7 @@ import { Relatorios } from './pages/Relatorios'
 import { Usuarios } from './pages/Usuarios'
 import { Auditoria } from './pages/Auditoria'
 import { Conta } from './pages/Conta'
+import { carregarIds } from './lib/offline'
 import type { Papel } from './lib/tipos'
 
 class LimiteErro extends Component<{ children: ReactNode }, { erro: Error | null }> {
@@ -47,6 +48,12 @@ function Protegida({ papeis, children }: { papeis: Papel[]; children: ReactNode 
   return pode(...papeis) ? <>{children}</> : <Navigate to="/vender" replace />
 }
 
+/** Telas que consultam só o servidor. */
+function PrecisaInternet({ children }: { children: ReactNode }) {
+  const { online } = useServidor()
+  return online ? <>{children}</> : <div className="vazio">Esta tela precisa de internet</div>
+}
+
 function Rotas() {
   const { carregando, usuarioId, perfil } = useAuth()
   if (carregando) return <div className="centro muted">Conectando…</div>
@@ -72,7 +79,7 @@ function Rotas() {
             path="/relatorios"
             element={
               <Protegida papeis={['admin', 'gerente']}>
-                <Relatorios />
+                <PrecisaInternet><Relatorios /></PrecisaInternet>
               </Protegida>
             }
           />
@@ -80,7 +87,7 @@ function Rotas() {
             path="/usuarios"
             element={
               <Protegida papeis={['admin']}>
-                <Usuarios />
+                <PrecisaInternet><Usuarios /></PrecisaInternet>
               </Protegida>
             }
           />
@@ -88,7 +95,7 @@ function Rotas() {
             path="/auditoria"
             element={
               <Protegida papeis={['admin']}>
-                <Auditoria />
+                <PrecisaInternet><Auditoria /></PrecisaInternet>
               </Protegida>
             }
           />
@@ -105,7 +112,8 @@ export function App() {
   const [reconfigurar, setReconfigurar] = useState(false)
 
   useEffect(() => {
-    carregarConfig().then((cfg) => {
+    // os ids definitivos precisam estar prontos antes de qualquer tela ou envio
+    Promise.all([carregarConfig(), carregarIds()]).then(([cfg]) => {
       if (cfg) {
         iniciarCliente(cfg)
         setEstado('pronto')

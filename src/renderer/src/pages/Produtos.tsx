@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
-import { buscarTodos, q, rpc, sb } from '@/lib/supabase'
+import { q, rpc, sb } from '@/lib/supabase'
 import { formatarReais } from '@/lib/dinheiro'
 import { formatarDataHora } from '@/lib/datas'
-import { useAuth } from '@/lib/auth'
+import { useAuth, useServidor } from '@/lib/auth'
+import { carregarCadastro } from '@/lib/copia-local'
+import { dadosCadastro } from '@/lib/offline'
+import { AVISO_NA_FILA, useRegistrar, useSincronizacao } from '@/components/Sincronizador'
 import { baixarArquivo, centavosCsv, gerarCsv } from '@/lib/csv'
 import type { Categoria, Pessoa, Produto } from '@/lib/tipos'
 import { Campo, CampoDinheiro, Carregando, Falha, Modal, Vazio, useAcao, useAvisos, useDados } from '@/components/ui'
@@ -14,13 +17,13 @@ interface Cadastros {
   fornecedores: Pessoa[]
 }
 
-async function carregarCadastros(): Promise<Cadastros> {
+async function carregarCadastros(aoCair: () => void): Promise<Cadastros> {
   const [produtos, categorias, fornecedores] = await Promise.all([
-    buscarTodos<Produto>((de, ate) => sb().from('produtos').select('*').order('nome').range(de, ate)),
-    q<Categoria[]>(sb().from('categorias').select('*').order('nome')),
-    q<Pessoa[]>(sb().from('fornecedores').select('*').eq('ativo', true).order('nome'))
+    carregarCadastro('produtos', aoCair),
+    carregarCadastro('categorias', aoCair),
+    carregarCadastro('fornecedores', aoCair)
   ])
-  return { produtos, categorias, fornecedores }
+  return { produtos, categorias, fornecedores: fornecedores.filter((f) => f.ativo) }
 }
 
 const TIPOS_MOV: Record<string, string> = {
@@ -35,7 +38,9 @@ const TIPOS_MOV: Record<string, string> = {
 export function Produtos() {
   const { pode } = useAuth()
   const gestor = pode('admin', 'gerente')
-  const { dados, carregando, falha, recarregar } = useDados(carregarCadastros)
+  const { online, marcarOffline } = useServidor()
+  const { pendentes } = useSincronizacao()
+  const { dados, carregando, falha, recarregar } = useDados(() => carregarCadastros(marcarOffline), [online, pendentes])
   const [busca, setBusca] = useState('')
   const [categoria, setCategoria] = useState('')
   const [filtro, setFiltro] = useState<'ativos' | 'baixo' | 'inativos' | 'todos'>('ativos')
@@ -162,12 +167,22 @@ export function Produtos() {
                   <td className="num">{p.estoque_minimo}</td>
                   <td>
                     <div className="acoes" style={{ justifyContent: 'flex-end' }}>
-                      <button className="btn btn-peq" onClick={() => setHistorico(p)}>
+                      <button
+                        className="btn btn-peq"
+                        disabled={!online || p.id < 0}
+                        title={online ? '' : 'O histórico precisa de internet'}
+                        onClick={() => setHistorico(p)}
+                      >
                         Histórico
                       </button>
                       {gestor && (
                         <>
-                          <button className="btn btn-peq" onClick={() => setMovimentando(p)}>
+                          <button
+                            className="btn btn-peq"
+                            disabled={!online || p.id < 0}
+                            title={online ? '' : 'Entrada, perda e ajuste de estoque precisam de internet'}
+                            onClick={() => setMovimentando(p)}
+                          >
                             Estoque
                           </button>
                           <button className="btn btn-peq" onClick={() => setEditando(p)}>
@@ -233,6 +248,8 @@ function FormProduto(props: { produto: Produto | null; cadastros: Cadastros; aoF
   const [estoqueInicial, setEstoqueInicial] = useState('0')
   const { ocupado, executar } = useAcao()
   const { avisar } = useAvisos()
+  const registrar = useRegistrar()
+  const [chave] = useState(() => crypto.randomUUID())
 
   const margem = preco && custo !== null && preco > 0 ? Math.round(((preco - custo) / preco) * 1000) / 10 : null
   const valido = nome.trim() && preco !== null && preco >= 0 && (custo ?? 0) >= 0 && Number(minimo) >= 0
@@ -250,23 +267,11 @@ function FormProduto(props: { produto: Produto | null; cadastros: Cadastros; aoF
         fornecedor_id: fornecedorId ? Number(fornecedorId) : null,
         ativo
       }
-      if (p) {
-        await q(sb().from('produtos').update(dados).eq('id', p.id).select())
-      } else {
-        const [novo] = await q<Produto[]>(sb().from('produtos').insert(dados).select())
-        const qtd = Math.floor(Number(estoqueInicial) || 0)
-        if (qtd > 0) {
-          await rpc('movimentar_estoque', {
-            p_produto_id: novo.id,
-            p_tipo: 'entrada',
-            p_quantidade: qtd,
-            p_motivo: 'Estoque inicial',
-            p_custo_unitario_centavos: custo,
-            p_fornecedor_id: dados.fornecedor_id
-          })
-        }
-      }
-      avisar('Produto salvo.')
+      const igual = dados.codigo_barras && props.cadastros.produtos.find((x) => x.codigo_barras === dados.codigo_barras && x.id !== p?.id)
+      if (igual) throw new Error(`O produto "${igual.nome}" já usa esse código de barras.`)
+      const op = dadosCadastro('produtos', p, dados, p ? 0 : Math.max(0, Math.floor(Number(estoqueInicial) || 0)))
+      const r = op && (await registrar('cadastro', op, { chave }))
+      avisar(op && !r ? AVISO_NA_FILA : 'Produto salvo.')
       props.aoSalvar()
     })
 
@@ -503,6 +508,15 @@ function HistoricoProduto({ produto, aoFechar }: { produto: Produto; aoFechar():
 function GerirCategorias(props: { categorias: Categoria[]; aoFechar(): void; aoMudar(): void }) {
   const [nova, setNova] = useState('')
   const { ocupado, executar } = useAcao()
+  const { avisar } = useAvisos()
+  const registrar = useRegistrar()
+  const salvar = async (c: Categoria | null, campos: Partial<Categoria>) => {
+    if (!c && props.categorias.some((x) => x.nome.toLowerCase() === campos.nome!.toLowerCase())) {
+      throw new Error('Já existe uma categoria com esse nome.')
+    }
+    const op = dadosCadastro('categorias', c, campos)
+    if (op && !(await registrar('cadastro', op))) avisar(AVISO_NA_FILA)
+  }
   return (
     <Modal titulo="Categorias" aoFechar={props.aoFechar}>
       <div className="linha">
@@ -519,7 +533,7 @@ function GerirCategorias(props: { categorias: Categoria[]; aoFechar(): void; aoM
           disabled={!nova.trim() || ocupado}
           onClick={() =>
             executar(async () => {
-              await q(sb().from('categorias').insert({ nome: nova.trim() }).select())
+              await salvar(null, { nome: nova.trim() })
               setNova('')
               props.aoMudar()
             })
@@ -540,7 +554,7 @@ function GerirCategorias(props: { categorias: Categoria[]; aoFechar(): void; aoM
                     disabled={ocupado}
                     onClick={() =>
                       executar(async () => {
-                        await q(sb().from('categorias').update({ ativo: !c.ativo }).eq('id', c.id).select())
+                        await salvar(c, { ativo: !c.ativo })
                         props.aoMudar()
                       })
                     }

@@ -92,19 +92,23 @@ O saldo nunca é editado diretamente. Tudo fica no **Histórico** do produto.
 Se a internet cair, **continue vendendo normalmente**. Uma faixa laranja no topo avisa e mostra quantas
 operações aguardam envio.
 
-- **Funciona sem internet:** vender (todas as formas de pagamento, troco, desconto, comprovante), suprimento,
-  sangria e consulta de produtos/preços.
-- **Precisa de internet:** entrar no programa, abrir e fechar o caixa, cancelar, devolver, cadastros e relatórios.
-- As vendas feitas sem internet ficam **salvas e criptografadas no computador** e são enviadas sozinhas quando a
-  conexão volta. O comprovante sai com um código provisório (`OFFLINE XXXX`); o número definitivo aparece depois
-  em **Pedidos**.
-- **Não clique em Sair** enquanto estiver sem internet: não será possível entrar de novo até a conexão voltar.
-  Fechar o programa pode: ao abrir de novo, você continua logado e as pendências continuam lá.
+- **Funciona sem internet:** entrar no programa, vender, abrir e fechar o caixa, suprimento, sangria, cancelar,
+  devolver, consultar pedidos e cadastrar ou editar produtos, categorias, clientes e fornecedores.
+- **Precisa de internet:** entrada, perda e ajuste de estoque, salvar pedido em aberto, históricos, relatórios,
+  usuários e configurações.
+- **Para entrar sem internet**, o usuário precisa já ter entrado com internet **naquele computador** nos últimos
+  30 dias. Depois de 5 senhas erradas o programa pede para esperar.
+- O que é feito sem internet fica **salvo e criptografado no computador** e é enviado sozinho, na ordem, quando a
+  conexão volta. Vendas e caixas saem com um código provisório (`OFFLINE XXXX`, `(a enviar)`); o número definitivo
+  aparece depois do envio.
+- **Pedidos** mostra, sem internet, os pedidos em aberto e as vendas dos últimos 7 dias.
+- **Mais de um computador sem internet:** cada um só enxerga o que fez. Se os dois abrirem o caixa, tudo entra num
+  caixa só no envio, e quem fecha é o gerente, com as duas contagens somadas.
+- Quando a internet volta, espere a faixa "Enviando…" sumir antes de fechar o caixa.
 - **Não desinstale o programa nem formate o computador** com operações pendentes.
-- O caixa só pode ser fechado depois que tudo foi enviado.
 - Se o servidor recusar alguma operação, a faixa avisa. Um gerente abre **Ver pendências** e escolhe *Tentar de
   novo* ou *Descartar* (o descarte fica registrado na auditoria).
-- O gerente confere as vendas feitas sem internet em **Relatórios → Feitas sem internet** (estoque que ficou
+- O gerente confere o que foi feito sem internet em **Relatórios → Feitas sem internet** (estoque que ficou
   negativo, preço diferente do cadastro etc.).
 
 ## Esqueci a senha

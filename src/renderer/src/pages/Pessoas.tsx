@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
-import { buscarTodos, q, sb } from '@/lib/supabase'
+import { q, sb } from '@/lib/supabase'
 import { formatarReais } from '@/lib/dinheiro'
 import { formatarDataHora } from '@/lib/datas'
-import { useAuth } from '@/lib/auth'
+import { useAuth, useServidor } from '@/lib/auth'
+import { carregarCadastro } from '@/lib/copia-local'
+import { dadosCadastro } from '@/lib/offline'
+import { AVISO_NA_FILA, useRegistrar, useSincronizacao } from '@/components/Sincronizador'
 import { STATUS_VENDA } from '@/lib/vendas'
 import type { Pessoa, Venda } from '@/lib/tipos'
 import { Campo, Carregando, Falha, Modal, Vazio, useAcao, useAvisos, useDados } from '@/components/ui'
@@ -13,10 +16,12 @@ type Tipo = 'clientes' | 'fornecedores'
 /** Cadastro de clientes ou fornecedores, com histórico. */
 export function Pessoas({ tipo }: { tipo: Tipo }) {
   const { pode } = useAuth()
+  const { online, marcarOffline } = useServidor()
+  const { pendentes } = useSincronizacao()
   const podeEditar = tipo === 'clientes' || pode('admin', 'gerente')
   const { dados, carregando, falha, recarregar } = useDados(
-    () => buscarTodos<Pessoa>((de, ate) => sb().from(tipo).select('*').order('nome').range(de, ate)),
-    [tipo]
+    () => carregarCadastro(tipo, marcarOffline),
+    [tipo, online, pendentes]
   )
   const [busca, setBusca] = useState('')
   const [inativos, setInativos] = useState(false)
@@ -84,7 +89,12 @@ export function Pessoas({ tipo }: { tipo: Tipo }) {
                   <td>{p.email ?? '—'}</td>
                   <td>
                     <div className="acoes" style={{ justifyContent: 'flex-end' }}>
-                      <button className="btn btn-peq" onClick={() => setHistorico(p)}>
+                      <button
+                        className="btn btn-peq"
+                        disabled={!online || p.id < 0}
+                        title={online ? '' : 'O histórico precisa de internet'}
+                        onClick={() => setHistorico(p)}
+                      >
                         Histórico
                       </button>
                       {podeEditar && (
@@ -135,6 +145,8 @@ function FormPessoa(props: { tipo: Tipo; pessoa: Pessoa | null; aoFechar(): void
   })
   const { ocupado, executar } = useAcao()
   const { avisar } = useAvisos()
+  const registrar = useRegistrar()
+  const [chave] = useState(() => crypto.randomUUID())
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }))
   const emailValido = !f.email.trim() || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())
 
@@ -149,9 +161,9 @@ function FormPessoa(props: { tipo: Tipo; pessoa: Pessoa | null; aoFechar(): void
         ativo: f.ativo
       }
       if (props.tipo === 'fornecedores') dados.contato = f.contato.trim() || null
-      if (p) await q(sb().from(props.tipo).update(dados).eq('id', p.id).select())
-      else await q(sb().from(props.tipo).insert(dados).select())
-      avisar('Cadastro salvo.')
+      const op = dadosCadastro(props.tipo, p, dados)
+      const r = op && (await registrar('cadastro', op, { chave }))
+      avisar(op && !r ? AVISO_NA_FILA : 'Cadastro salvo.')
       props.aoSalvar()
     })
 

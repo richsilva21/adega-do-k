@@ -76,7 +76,7 @@ export function htmlFechamentoCaixa(estabelecimento: string, r: ResumoCaixa): st
   const dif = r.conferencia.reduce((s, c) => s + Number(c.diferenca_centavos), 0)
   return pagina(`
     <h1>${escapar(estabelecimento)}</h1>
-    <div class="c">FECHAMENTO DE CAIXA Nº ${r.caixa.id}</div>
+    <div class="c">FECHAMENTO DE CAIXA ${Number(r.caixa.id) > 0 ? `Nº ${r.caixa.id}` : '(SEM INTERNET)'}</div>
     <hr>
     <div class="p">Abertura: ${escapar(formatarDataHora(r.caixa.aberto_em))} — ${escapar(r.caixa.aberto_por_nome)}</div>
     <div class="p">Fechamento: ${escapar(formatarDataHora(r.caixa.fechado_em))} — ${escapar(r.caixa.fechado_por_nome)}</div>

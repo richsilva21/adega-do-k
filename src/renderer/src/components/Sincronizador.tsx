@@ -1,8 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useAuth } from '@/lib/auth'
-import { useConexao } from '@/lib/conexao'
-import { aoMudarFila, ehErroDeRede, enviarOperacao } from '@/lib/offline'
-import { sincronizarFila, type ResultadoSincronizacao } from '@/lib/sincronizacao'
+import { useAuth, useServidor } from '@/lib/auth'
+import { comLimiteDeTempo, useConexao } from '@/lib/conexao'
+import { atualizarCopiaLocal, incorporarNaCopia } from '@/lib/copia-local'
+import {
+  aoMudarFila,
+  confirmarEnvio,
+  criarOperacao,
+  ehErroDeRede,
+  enfileirar,
+  enviarOperacao,
+  resolverId,
+  type Dados
+} from '@/lib/offline'
+import { dependentes, precisaEsperar, sincronizarFila, type RespostaEnvio, type ResultadoSincronizacao } from '@/lib/sincronizacao'
 import { mensagemErro } from '@/lib/erros'
 import { rpc } from '@/lib/supabase'
 import { formatarReais } from '@/lib/dinheiro'
@@ -11,6 +21,7 @@ import type { OperacaoOffline } from '../../../shared/tipos-ipc'
 import { ConfirmarComMotivo, Modal, useAcao, useAvisos } from './ui'
 
 interface EstadoSincronizacao {
+  /** Muda de referência a cada alteração da fila: serve de dependência para recarregar telas. */
   pendentes: OperacaoOffline[]
   sincronizando: boolean
   ultimo: ResultadoSincronizacao | null
@@ -42,7 +53,9 @@ export function ProvedorSincronizacao({ children }: { children: ReactNode }) {
     try {
       const r = await sincronizarFila({
         listar: () => window.adega.fila.listar(),
-        enviar: enviarOperacao,
+        enviar: (op) => comLimiteDeTempo(enviarOperacao(op), 20_000),
+        confirmar: confirmarEnvio,
+        resolver: resolverId,
         remover: (id) => window.adega.fila.remover(id),
         marcarErro: (id, erro, tentativas) => window.adega.fila.atualizar(id, { status: 'erro', erro, tentativas }),
         usuarioId: perfil.id,
@@ -52,7 +65,17 @@ export function ProvedorSincronizacao({ children }: { children: ReactNode }) {
       })
       setUltimo(r)
       if (r.interrompidaPorRede) marcarOffline()
-      if (r.enviadas) avisar(`${r.enviadas} operação(ões) feita(s) sem internet enviada(s) ao servidor.`)
+      if (r.enviadas.length) {
+        await incorporarNaCopia(r.enviadas)
+        if (!r.interrompidaPorRede) void atualizarCopiaLocal(true)
+        avisar(`${r.enviadas.length} operação(ões) enviada(s) ao servidor.`)
+      }
+      if (r.comDivergencia) {
+        avisar(
+          `${r.comDivergencia} operação(ões) com algo a conferir. Um gerente deve ver Relatórios › Feitas sem internet.`,
+          'info'
+        )
+      }
     } finally {
       travado.current = false
       setSincronizando(false)
@@ -77,6 +100,14 @@ export function ProvedorSincronizacao({ children }: { children: ReactNode }) {
     return () => clearInterval(t)
   }, [online, sessaoConfirmada, temPendentes, sincronizarAgora])
 
+  // Com internet, mantém a cópia local em dia para quando ela cair.
+  useEffect(() => {
+    if (!online || !sessaoConfirmada) return
+    void atualizarCopiaLocal()
+    const t = setInterval(() => void atualizarCopiaLocal(), 5 * 60_000)
+    return () => clearInterval(t)
+  }, [online, sessaoConfirmada])
+
   return (
     <Ctx.Provider value={{ pendentes, sincronizando, ultimo, filaDisponivel, sincronizarAgora, recarregar }}>
       {children}
@@ -90,9 +121,72 @@ export function useSincronizacao(): EstadoSincronizacao {
   return c
 }
 
+interface Opcoes {
+  /** chave fixa enquanto o formulário está aberto: repetir não duplica */
+  chave?: string
+  /** regras conferidas neste computador antes de guardar sem internet */
+  conferir?(): Promise<void>
+}
+
+/**
+ * Registra uma operação: direto no servidor quando dá, senão na fila deste computador.
+ * A chave é a mesma nos dois caminhos, então uma resposta perdida nunca vira repetição.
+ * Devolve a resposta do servidor, ou null se ficou na fila.
+ */
+export function useRegistrar() {
+  const { online, marcarOffline } = useServidor()
+  const { perfil } = useAuth()
+  const { filaDisponivel } = useSincronizacao()
+  return useCallback(
+    async <T extends Exclude<OperacaoOffline['tipo'], 'venda' | 'movimento_caixa'>>(
+      tipo: T,
+      dados: Dados<T>,
+      { chave, conferir }: Opcoes = {}
+    ): Promise<RespostaEnvio | null> => {
+      const op = criarOperacao(tipo, perfil!, dados, chave)
+      // depende de algo que ainda não foi enviado? então entra na fila, na ordem
+      if (online && !precisaEsperar(op, await window.adega.fila.listar(), resolverId)) {
+        try {
+          const r = await comLimiteDeTempo(enviarOperacao(op, true), 15_000)
+          void atualizarCopiaLocal(true)
+          return r
+        } catch (e) {
+          if (!ehErroDeRede(e)) throw e
+          marcarOffline()
+        }
+      }
+      if (!filaDisponivel) {
+        throw new Error('A criptografia do Windows não está disponível; não é possível guardar operações sem internet.')
+      }
+      await conferir?.()
+      await enfileirar(op)
+      return null
+    },
+    [online, marcarOffline, perfil, filaDisponivel]
+  )
+}
+
+export const AVISO_NA_FILA = 'Salvo neste computador. Será enviado quando a conexão voltar.'
+
+const NOME_CADASTRO = { produtos: 'Produto', categorias: 'Categoria', clientes: 'Cliente', fornecedores: 'Fornecedor' }
+
 function descrever(op: OperacaoOffline): string {
-  if (op.tipo === 'venda') return `Venda — ${formatarReais(op.dados.totalCentavos)} (${op.dados.itens.length} item(ns))`
-  return `${op.dados.tipo === 'sangria' ? 'Sangria' : 'Suprimento'} — ${formatarReais(op.dados.valorCentavos)}`
+  switch (op.tipo) {
+    case 'venda':
+      return `Venda — ${formatarReais(op.dados.totalCentavos)} (${op.dados.itens.length} item(ns))`
+    case 'movimento_caixa':
+      return `${op.dados.tipo === 'sangria' ? 'Sangria' : 'Suprimento'} — ${formatarReais(op.dados.valorCentavos)}`
+    case 'abertura_caixa':
+      return `Abertura de caixa — ${formatarReais(op.dados.valorInicialCentavos)}`
+    case 'fechamento_caixa':
+      return `Fechamento de caixa — ${formatarReais(op.dados.contados.dinheiro)} em dinheiro`
+    case 'cancelamento':
+      return `${op.dados.eraFinalizada ? 'Cancelamento de venda' : 'Descarte de pedido'} — ${formatarReais(op.dados.totalCentavos)}`
+    case 'devolucao':
+      return `Devolução — ${formatarReais(op.dados.valorCentavos)}`
+    case 'cadastro':
+      return `${NOME_CADASTRO[op.dados.tabela]} ${op.dados.novo ? '(novo)' : '(edição)'} — ${op.dados.nome}`
+  }
 }
 
 /** Faixa de status exibida no topo de todas as telas. */
@@ -110,9 +204,8 @@ export function FaixaConexao() {
     classe = 'faixa-alerta'
     texto = (
       <>
-        <b>Sem internet.</b> Vendas, suprimentos e sangrias continuam funcionando e ficam salvos neste computador
-        {aguardando > 0 ? ` (${aguardando} aguardando envio)` : ''}. Abrir/fechar caixa, cancelamentos e cadastros
-        voltam quando a conexão voltar.
+        <b>Sem internet.</b> Vendas, caixa, cancelamentos, devoluções e cadastros continuam funcionando e ficam salvos
+        neste computador{aguardando > 0 ? ` (${aguardando} aguardando envio)` : ''}.
         {!filaDisponivel && ' ATENÇÃO: a criptografia do Windows não está disponível — não é possível guardar vendas offline.'}
       </>
     )
@@ -175,7 +268,8 @@ function ModalPendencias({ aoFechar }: { aoFechar(): void }) {
     >
       <p className="muted" style={{ fontSize: 13 }}>
         Estas operações estão salvas (criptografadas) neste computador e só saem da lista depois que o servidor
-        confirma o recebimento. Reenviar nunca duplica uma venda.
+        confirma o recebimento. Reenviar nunca duplica. Uma operação que depende de outra recusada espera até que ela seja
+        resolvida.
       </p>
       <div className="tabela-wrap">
         <table className="tabela">
@@ -247,6 +341,13 @@ function ModalPendencias({ aoFechar }: { aoFechar(): void }) {
               <b>{descrever(descartando)}</b> de {formatarDataHora(descartando.criadaEm)} será removida deste computador
               sem entrar no caixa e no estoque. O descarte e todos os dados da operação ficam registrados na auditoria.
               Use apenas se a operação estiver realmente errada ou duplicada.
+              {dependentes(descartando, pendentes).length > 0 && (
+                <b>
+                  {' '}
+                  Atenção: {dependentes(descartando, pendentes).length} outra(s) operação(ões) da lista dependem desta e
+                  também não poderão ser enviadas.
+                </b>
+              )}
             </>
           }
           rotuloBotao="Descartar"

@@ -32,6 +32,12 @@ O repositório não contém credenciais. `.env` está no `.gitignore`.
 - IPC aceita apenas o quadro principal da janela do app; chaves do armazenamento local validadas.
 - Uma única cópia do programa por usuário do Windows (a segunda se fecha antes de abrir arquivos).
 - Sessão, fila offline e cache gravados de forma atômica com `fsync`.
+- **Login sem internet:** guarda só um verificador scrypt com sal por usuário, dentro de arquivo criptografado pelo
+  Windows (DPAPI); a senha nunca vai ao disco. Após 5 erros, espera crescente de 1 a 15 min. Vence em 30 dias sem
+  confirmação do servidor. Dá acesso apenas aos dados locais: nada é enviado sem login aceito pelo servidor, que
+  revalida o perfil de quem fez cada operação.
+- **Ressalva:** conta desativada ou senha trocada pelo administrador só perde o acesso sem internet quando aquele
+  computador se conectar com alguém logado (ou ao fim dos 30 dias).
 
 ## Banco
 

@@ -17,8 +17,13 @@ const Ctx = createContext<EstadoConexao | null>(null)
 
 // Estado atual também acessível fora de componentes (ex.: configLoja), sem closures antigas.
 let onlineAtual = true
+let sessaoPronta = false
+/** Há internet E o servidor já confirmou quem está logado (quem entrou sem internet ainda não). */
 export function estaOnline(): boolean {
-  return onlineAtual
+  return onlineAtual && sessaoPronta
+}
+export function definirSessaoPronta(v: boolean): void {
+  sessaoPronta = v
 }
 
 /**

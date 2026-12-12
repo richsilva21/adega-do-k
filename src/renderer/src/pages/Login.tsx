@@ -6,7 +6,7 @@ import { LogoCompleto } from '@/components/Marca'
 import { useConexao } from '@/lib/conexao'
 
 export function Login() {
-  const { entrar } = useAuth()
+  const { entrar, aviso } = useAuth()
   const { online } = useConexao()
   const [login, setLogin] = useState(() => localStorage.getItem('ultimo-login') ?? '')
   const [senha, setSenha] = useState('')
@@ -55,10 +55,10 @@ export function Login() {
         </Campo>
         {!online && (
           <div className="faixa faixa-alerta">
-            Sem internet. Para entrar é preciso conexão; depois de entrar, o programa continua vendendo mesmo se a
-            internet cair
+            Sem internet. Quem já entrou com internet neste computador pode entrar normalmente
           </div>
         )}
+        {aviso && !erro && <div className="falha">{aviso}</div>}
         {erro && <div className="falha">{erro}</div>}
         <button className="btn btn-primario btn-grande" disabled={ocupado || !login || !senha}>
           {ocupado ? 'Entrando…' : 'Entrar'}

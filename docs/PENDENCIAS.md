@@ -6,8 +6,9 @@ Itens **não concluídos** nesta versão — nada abaixo é simulado no app.
 
 | Item | Situação | Impacto |
 |---|---|---|
-| **Login sem internet** | Não implementado | Sem internet só continua trabalhando quem já estava logado naquele computador. Trocar de usuário offline exigiria guardar um verificador de senha local |
-| Abrir/fechar caixa, cancelar, devolver e cadastrar **sem internet** | Não implementado (intencional) | Essas operações dependem do estado do servidor; ficam disponíveis quando a conexão volta |
+| Primeiro login de um usuário **num computador novo sem internet** | Não é possível | É preciso ter entrado com internet naquele computador nos últimos 30 dias |
+| Entrada, perda e ajuste de estoque, **salvar pedido em aberto**, históricos, relatórios, usuários e configurações **sem internet** | Não implementado | Ficam disponíveis quando a conexão volta |
+| Fechar o caixa sem internet quando **outro computador usou o mesmo caixa** | A contagem é guardada, mas não fecha a loja | O gerente fecha o caixa com os valores somados (ver *Feitas sem internet*) |
 | Operações offline em **mais de um computador** ao mesmo tempo | Funciona, com ressalva | Cada computador só vê as próprias operações pendentes até o envio; o estoque pode divergir e é sinalizado |
 | Emissão de **NFC-e/NF-e** | Fora do escopo | Exige certificado digital e integração com SEFAZ/provedor fiscal |
 | **Integração com maquininha/TEF e Pix dinâmico** | Não implementado | Pagamentos são registrados manualmente após confirmação |
@@ -27,7 +28,7 @@ Itens **não concluídos** nesta versão — nada abaixo é simulado no app.
 | Item | Situação |
 |---|---|
 | Regras de banco (permissões, vendas, caixa, estoque, devoluções, relatórios, imutabilidade) | Cobertas por testes automatizados em PostgreSQL real (PGlite) |
-| Interface | Verificada por tipos (TypeScript) e execução do app (telas de configuração e login, tratamento de falta de conexão). **Os fluxos de tela com um projeto Supabase real ainda precisam de teste manual de aceitação** (roteiro abaixo) |
+| Interface | Verificada por tipos (TypeScript) e execução do app contra um servidor local de teste (login, caixa, venda, cancelamento, devolução e cadastros, com e sem internet). **Os fluxos de tela com um projeto Supabase real ainda precisam de teste manual de aceitação** (roteiro abaixo) |
 | Edge Function `admin-usuarios` | Não há teste automatizado (roda em Deno no Supabase); validar no roteiro abaixo |
 | Backup/restauração | Workflow pronto; **executar e testar uma restauração** após configurar os segredos |
 
@@ -46,3 +47,5 @@ Itens **não concluídos** nesta versão — nada abaixo é simulado no app.
 11. Sem internet (desligue o Wi-Fi/cabo com o caixa aberto): vender, fazer um suprimento, imprimir o comprovante,
     fechar e reabrir o programa (deve continuar logado e com as pendências). Religar a internet e conferir que as
     operações foram enviadas, aparecem em Pedidos/Caixa e em *Relatórios → Feitas sem internet*.
+12. Sem internet: sair e entrar com outro usuário que já usou o computador; abrir o caixa, cadastrar um produto,
+    vendê-lo, cancelar uma venda, devolver um item e fechar o caixa. Religar a internet e conferir tudo no servidor.

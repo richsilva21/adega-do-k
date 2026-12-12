@@ -5,6 +5,22 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+> Aplicar a migração `20261212000001` no Supabase **antes** de publicar esta versão. Ela é compatível com a 0.4.x.
+
+### Adicionado
+- **Login sem internet**: quem já entrou com internet num computador pode entrar nele sem internet, por até 30 dias.
+  Ao reconectar, o login é confirmado sozinho no servidor antes de qualquer envio.
+- **Sem internet também funcionam**: abrir e fechar caixa, cancelar, devolver, consultar pedidos e cadastrar ou
+  editar produtos, categorias, clientes e fornecedores. Tudo entra na fila e é enviado na ordem em que foi feito.
+- Cópia local renovada a cada 5 minutos: cadastros, caixa, pedidos em aberto e vendas dos últimos 7 dias.
+- Caixa, estoque e vendas mostram na hora o efeito do que ainda não foi enviado.
+- *Relatórios → Feitas sem internet* explica os novos casos a conferir (dois computadores abriram o caixa,
+  fechamento não aplicado, cadastro alterado em dois lugares etc.).
+
+### Corrigido
+- Internet caindo no meio de uma abertura, devolução ou cadastro não gera mais registro repetido.
+- O estoque inicial de um produto novo é gravado junto com o produto (antes, uma falha no meio deixava o saldo zerado).
+
 ## [0.4.4] - 2026-12-12
 
 ### Segurança

@@ -91,14 +91,24 @@ por movimentos; funções sensíveis checam o papel com `exigir_papel()`.
 
 - **Conexão**: o app consulta `/auth/v1/health` (30 s online, 10 s offline) e também detecta falhas de rede nas
   próprias operações; `navigator.onLine` não é usado como verdade.
-- **Cópia local** (`cache-offline.bin`): produtos ativos, clientes, caixa aberto, último resumo do caixa,
-  configurações da loja e o perfil do usuário — atualizada a cada carga online.
-- **Fila** (`fila-offline.bin`): vendas, suprimentos e sangrias feitos sem internet. Ambos os arquivos ficam em
+- **Cópia local** (`cache-offline.bin`): cadastros, resumo do caixa aberto, pedidos em aberto e vendas de 7 dias,
+  configurações da loja e perfil. Renovada a cada 5 min e após cada operação. Guarda **só** o que veio do servidor:
+  o efeito da fila é somado na leitura (`lib/projecao.ts`, funções puras), para nunca contar uma operação duas vezes.
+- **Ids provisórios**: caixa, venda e cadastro criados sem internet recebem id negativo; as operações seguintes
+  apontam para ele. No envio, o id definitivo é gravado em `ids-offline.bin` antes de a operação sair da fila.
+- **Dependências**: uma operação espera (sem virar erro) se depender de outra retida — ex.: venda num caixa cuja
+  abertura foi recusada. O fechamento espera tudo o que passou pelo caixa.
+- **Mesma função com e sem internet**: `registrar_{abertura_caixa,fechamento_caixa,cancelamento,devolucao,cadastro}_offline`.
+  Com `p_online = true` valem as regras estritas e a hora do servidor; a chave em `operacoes_offline` impede repetição.
+- **Fila** (`fila-offline.bin`): operações ainda não enviadas. Ambos os arquivos ficam em
   `%APPDATA%\Adega Caixa`, **criptografados com DPAPI** e gravados de forma atômica com `fsync` (resistem a
   queda de energia). Arquivo ilegível nunca é sobrescrito: uma cópia é preservada.
 - **Sessão offline**: quem já estava logado continua trabalhando com a sessão guardada, mesmo após o token de
   acesso vencer; ao reconectar, a sessão é renovada e confirmada antes de qualquer envio.
-- **Envio**: em ordem de criação, uma operação por vez, só sai da fila após confirmação do servidor. Erro de rede
+- **Login sem internet** (`src/main/acesso-offline.ts`): verificador scrypt por usuário em `acesso-offline.bin`
+  (DPAPI), validade de 30 dias desde a última confirmação do servidor. Quem entra assim não tem sessão: a senha fica
+  só na memória até o login de verdade ao reconectar. Se o servidor recusar, volta ao login e a fila é preservada.
+- **Envio**: na ordem da fila, uma operação por vez, só sai da fila após confirmação do servidor. Erro de rede
   interrompe e tenta depois; recusa do servidor marca a operação como “erro” para um gerente tentar de novo ou
   descartar (o descarte vai para a auditoria). Operações de outro usuário só são enviadas por gerente/admin.
 - **Sem duplicidade**: a chave da operação é a mesma da tentativa online. Se a venda chegou a ser gravada e só a
@@ -106,9 +116,11 @@ por movimentos; funções sensíveis checam o papel com `exigir_papel()`.
 - **Conflitos**: a venda offline já aconteceu, então o servidor a **aceita** e registra divergências
   (`vendas.divergencias`): estoque negativo, preço diferente do cadastro, desconto acima do limite, caixa já
   fechado, horário do computador impossível. Relatório: *Relatórios → Feitas sem internet*.
-- Sem internet funcionam: venda, suprimento, sangria e consulta de produtos. Precisam de internet: login, abrir e
-  fechar caixa (o fechamento exige a fila do caixa vazia naquele computador), cancelamento, devolução, cadastros,
-  relatórios e usuários.
+- **Caixa em dois computadores**: só existe um caixa aberto na loja. A segunda abertura offline entra no caixa já
+  aberto (divergência), e um fechamento offline só é aplicado se nenhum outro computador usou o caixa.
+- **Cadastro em dois computadores**: a edição envia só os campos alterados e o valor anterior; se o campo mudou no
+  servidor, vale o do servidor e a diferença vira divergência.
+- Precisam de internet: movimentação manual de estoque, salvar pedido em aberto, históricos, relatórios e usuários.
 
 ## Backup
 

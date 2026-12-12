@@ -235,13 +235,17 @@ export function useDados<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [falha, setFalha] = useState<string | null>(null)
   const ref = useRef(fn)
   ref.current = fn
+  const ultima = useRef(0)
   const recarregar = useCallback(async () => {
+    const vez = ++ultima.current
     setCarregando(true)
     try {
-      setDados(await ref.current())
+      const d = await ref.current()
+      if (vez !== ultima.current) return // uma consulta mais nova já foi pedida
+      setDados(d)
       setFalha(null)
     } catch (e) {
-      setFalha(mensagemErro(e))
+      if (vez === ultima.current) setFalha(mensagemErro(e))
     } finally {
       setCarregando(false)
     }

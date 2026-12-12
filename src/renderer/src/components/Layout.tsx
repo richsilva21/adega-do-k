@@ -134,8 +134,8 @@ export function Layout() {
             </>
           }
         >
-          Sem internet não é possível entrar de novo: ninguém conseguirá usar o programa neste computador até a
-          conexão voltar. As operações já feitas continuam salvas.
+          Sem internet, só entra quem já tiver entrado com internet neste computador nos últimos 30 dias. As operações
+          já feitas continuam salvas.
         </Modal>
       )}
     </div>

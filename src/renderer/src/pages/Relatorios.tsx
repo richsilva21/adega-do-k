@@ -118,6 +118,40 @@ function descreverDivergencias(d: Record<string, any> | null): string {
   if (d.caixa_ja_fechado) partes.push('Caixa já estava fechado no envio')
   if (d.sangria_acima_do_esperado !== undefined) partes.push('Sangria acima do dinheiro esperado')
   if (d.horario_informado !== undefined) partes.push('Horário do computador inválido; usado o horário do envio')
+  if (d.caixa_ja_aberto) {
+    const c = d.caixa_ja_aberto
+    partes.push(
+      `Outro computador já tinha aberto o caixa #${c.caixa_id} com ${formatarReais(c.valor_inicial_registrado)}; aqui foram contados ${formatarReais(c.valor_inicial_contado)}`
+    )
+  }
+  if (d.fechamento_nao_aplicado) {
+    const f = d.fechamento_nao_aplicado
+    const motivo: Record<string, string> = {
+      caixa_ja_fechado: 'o caixa já estava fechado',
+      caixa_usado_por_outro_computador: 'outro computador também usou este caixa',
+      movimento_depois_da_contagem: 'houve movimento depois da contagem'
+    }
+    const contado = Object.entries(f.contados ?? {})
+      .filter(([, v]) => Number(v))
+      .map(([k, v]) => `${NOME_FORMA[k as Forma] ?? k} ${formatarReais(Number(v))}`)
+    partes.push(`Fechamento não aplicado: ${motivo[f.motivo] ?? f.motivo}. Contado: ${contado.join(', ') || formatarReais(0)}`)
+  }
+  if (d.venda_ja_cancelada) partes.push('A venda já estava cancelada')
+  if (d.reembolso_em_outro_caixa !== undefined) partes.push(`Reembolso lançado no caixa #${d.reembolso_em_outro_caixa}`)
+  if (d.reembolso_acima_do_esperado !== undefined) partes.push('Reembolso acima do dinheiro esperado')
+  if (d.valor_devolvido) {
+    partes.push(`Entregue ${formatarReais(d.valor_devolvido.entregue)} × calculado ${formatarReais(d.valor_devolvido.calculado)}`)
+  }
+  if (d.cadastro_ja_existia) partes.push(`Já existia em outro computador (#${d.cadastro_ja_existia.id}); mantido o que existia`)
+  if (d.estoque_inicial_nao_lancado !== undefined) partes.push(`Estoque inicial de ${d.estoque_inicial_nao_lancado} não lançado`)
+  if (d.alterado_em_outro_computador) {
+    partes.push(
+      'Alterado em outro computador e mantido: ' +
+        Object.entries<any>(d.alterado_em_outro_computador)
+          .map(([k, v]) => `${k.replace('_centavos', '').replace('_', ' ')} (aqui: ${k.endsWith('_centavos') ? formatarReais(v.informado_offline) : String(v.informado_offline ?? 'vazio')})`)
+          .join(', ')
+    )
+  }
   if (d.cliente_nao_encontrado !== undefined) partes.push('Cliente não encontrado')
   return partes.join(' · ') || JSON.stringify(d)
 }
@@ -127,7 +161,11 @@ const TIPO_CAIXA: Record<string, string> = {
   suprimento: 'Suprimento',
   sangria: 'Sangria',
   devolucao: 'Devolução',
-  venda: 'Venda'
+  venda: 'Venda',
+  abertura_caixa: 'Abertura de caixa',
+  fechamento_caixa: 'Fechamento de caixa',
+  cancelamento: 'Cancelamento',
+  cadastro: 'Cadastro'
 }
 
 function exibir(c: Coluna, v: any): string {

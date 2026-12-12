@@ -3,7 +3,8 @@ import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { promises as fs } from 'node:fs'
 import { autoUpdater } from 'electron-updater'
-import type { ConfigServidor, EstadoAtualizacao, OperacaoOffline } from '../shared/tipos-ipc'
+import { TIPOS_OPERACAO, type ConfigServidor, type EstadoAtualizacao, type OperacaoOffline, type PerfilLocal } from '../shared/tipos-ipc'
+import { AcessoOffline, acessoVazio, type DadosAcesso } from './acesso-offline'
 import { ArquivoCriptografado, gravarDuravel } from './armazenamento-local'
 
 const ARQ_SESSAO = () => join(app.getPath('userData'), 'sessao.bin')
@@ -12,6 +13,8 @@ const ARQ_CONFIG = () => join(app.getPath('userData'), 'config.json')
 let janela: BrowserWindow | null = null
 let fila: ArquivoCriptografado<OperacaoOffline[]>
 let cache: ArquivoCriptografado<Record<string, unknown>>
+let ids: ArquivoCriptografado<Record<string, number>>
+let acesso: AcessoOffline
 let permitirFechar = false
 
 const LIMITE_CACHE = 20 * 1024 * 1024 // 20 MB por chave
@@ -30,11 +33,32 @@ function validarChave(chave: unknown): string {
 function validarOperacao(op: OperacaoOffline): OperacaoOffline {
   if (!op || typeof op !== 'object') throw new Error('Operação inválida.')
   if (!/^[0-9a-f-]{36}$/i.test(String(op.id))) throw new Error('Identificador da operação inválido.')
-  if (op.tipo !== 'venda' && op.tipo !== 'movimento_caixa') throw new Error('Tipo de operação inválido.')
+  if (!TIPOS_OPERACAO.includes(op.tipo)) throw new Error('Tipo de operação inválido.')
   if (!op.operadorId || !op.dados || typeof op.dados !== 'object') throw new Error('Operação incompleta.')
   if (JSON.stringify(op).length > 1_000_000) throw new Error('Operação grande demais.')
   return op
 }
+
+function validarCredencial(email: unknown, senha: unknown): [string, string] {
+  if (typeof email !== 'string' || !email || email.length > 320) throw new Error('Usuário inválido.')
+  if (typeof senha !== 'string' || !senha || senha.length > 1024) throw new Error('Senha inválida.')
+  return [email, senha]
+}
+
+/** Copia só os campos conhecidos do perfil. */
+function validarPerfil(p: PerfilLocal): PerfilLocal {
+  if (!p || !/^[0-9a-f-]{36}$/i.test(String(p.id))) throw new Error('Perfil inválido.')
+  if (!['admin', 'gerente', 'operador'].includes(p.papel)) throw new Error('Perfil inválido.')
+  return {
+    id: String(p.id),
+    nome: String(p.nome).slice(0, 200),
+    login: String(p.login).slice(0, 320),
+    papel: p.papel,
+    ativo: p.ativo === true,
+    criado_em: String(p.criado_em)
+  }
+}
+
 /** Sessão em memória; só vai para o disco se a criptografia do SO estiver disponível. */
 let sessaoMemoria: Record<string, string> | null = null
 
@@ -344,6 +368,29 @@ function registrarIpc() {
     })
   )
 
+  handle('acesso:registrar', (email: unknown, senha: unknown, perfil: PerfilLocal) =>
+    acesso.registrar(...validarCredencial(email, senha), validarPerfil(perfil))
+  )
+  handle('acesso:entrar', (email: unknown, senha: unknown) => acesso.entrar(...validarCredencial(email, senha)))
+  handle('acesso:usuarios', () => acesso.usuarios())
+  handle('acesso:perfis', (perfis: PerfilLocal[], confirmado: string) =>
+    acesso.atualizarPerfis(perfis.map(validarPerfil), String(confirmado))
+  )
+  handle('acesso:esquecer', (id: string) => acesso.esquecer(String(id)))
+
+  handle('ids:listar', async () => ({ ...(await ids.ler()) }))
+  handle('ids:gravar', (local: number, definitivo: number) => {
+    if (!Number.isSafeInteger(local) || local >= 0 || !Number.isSafeInteger(definitivo) || definitivo <= 0) {
+      throw new Error('Identificador inválido.')
+    }
+    return ids.alterar((m) => {
+      m[String(local)] = definitivo
+      // o id provisório é o horário em microssegundos: depois de 90 dias nada mais aponta para ele
+      const limite = (Date.now() - 90 * 24 * 60 * 60_000) * 1000
+      for (const k of Object.keys(m)) if (-Number(k) < limite) delete m[k]
+    })
+  })
+
   handle('cache:obter', async (chave: string) => (await cache.ler())[validarChave(chave)] ?? null)
   handle('cache:gravar', (chave: string, valor: unknown) => {
     const k = validarChave(chave)
@@ -379,6 +426,10 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler(() => false)
   fila = new ArquivoCriptografado<OperacaoOffline[]>(join(app.getPath('userData'), 'fila-offline.bin'), () => [])
   cache = new ArquivoCriptografado<Record<string, unknown>>(join(app.getPath('userData'), 'cache-offline.bin'), () => ({}))
+  ids = new ArquivoCriptografado<Record<string, number>>(join(app.getPath('userData'), 'ids-offline.bin'), () => ({}))
+  acesso = new AcessoOffline(
+    new ArquivoCriptografado<DadosAcesso>(join(app.getPath('userData'), 'acesso-offline.bin'), acessoVazio)
+  )
   registrarIpc()
   configurarAtualizacao()
   criarJanela()
