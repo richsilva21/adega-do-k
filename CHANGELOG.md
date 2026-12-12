@@ -5,6 +5,12 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); 
 
 ## [Não lançado]
 
+### Segurança
+- Teste que barra tabela sem RLS e função ou tabela acessível sem login.
+- Token do GitHub não fica gravado no disco durante CI e release; derivação de chave do backup reforçada.
+- Electron atualizado para 45.7.0 (correções do Chromium embutido).
+- Removida uma captura de tela versionada por engano.
+
 ## [0.4.3] - 2026-12-12
 
 ### Corrigido

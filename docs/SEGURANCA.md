@@ -36,15 +36,20 @@ O repositório não contém credenciais. `.env` está no `.gitignore`.
 ## Banco
 
 - RLS em todas as tabelas; `anon` sem acesso; funções internas sem permissão de execução para o app.
+- O Postgres libera toda função nova para todos (o `alter default privileges ... in schema` não impede). Toda
+  migração que cria função precisa do seu `revoke`; `test/banco/permissoes.test.ts` falha se alguém esquecer.
 - Limites de tamanho em textos livres e validação das configurações da loja (migração `20261202000001`).
 
 ## Repositório e automações
 
 - Nenhum segredo no histórico do Git (verificado); `.gitignore` cobre `.env`, certificados e chaves.
 - Ações do GitHub fixadas por hash de commit; permissões mínimas por workflow.
+- **Repositório público = backup baixável:** qualquer pessoa com conta no GitHub pode baixar os artefatos do
+  `backup.yml`. Eles contêm contas e clientes, protegidos apenas pela `BACKUP_PASSPHRASE`: use uma frase aleatória
+  de 30+ caracteres ou, de preferência, rode o backup num repositório privado.
 - Frase do backup passada ao `gpg` por stdin, não pela linha de comando.
 - Dependabot abre pull requests semanais com atualizações de dependências.
-- Ressalva conhecida: `npm audit` aponta `minimatch` (severidade moderada) dentro do `electron-builder`, usado só
+- Ressalva conhecida: `npm audit` aponta `minimatch` (moderada) e `tar` (alta) dentro do `electron-builder`, usado só
   para gerar o instalador (partes de macOS); não vai para o app instalado. A “correção” sugerida voltaria a uma
   versão do electron-builder com falhas graves, por isso foi mantida.
 

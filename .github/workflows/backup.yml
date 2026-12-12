@@ -53,7 +53,8 @@ jobs:
           /usr/lib/postgresql/17/bin/pg_restore --list "$ARQ" > /dev/null   # valida o arquivo
           # a frase vai por stdin (fd 0) e não aparece na linha de comando do processo
           printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
-            --symmetric --cipher-algo AES256 --output "$ARQ.gpg" "$ARQ"
+            --symmetric --cipher-algo AES256 --s2k-mode 3 --s2k-digest-algo SHA512 --s2k-count 65011712 \
+            --output "$ARQ.gpg" "$ARQ"
           shred -u "$ARQ"
           echo "ARQ=$ARQ.gpg" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
